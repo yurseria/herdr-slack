@@ -24,6 +24,8 @@ function sameAssistantText(screenText, loggedText) {
   return ca.length >= 4 && (ca === cb || cb.startsWith(ca) || cb.endsWith(ca));
 }
 
+const HOLD_MS = 10000;
+
 export class CodexHandoff {
   constructor() {
     this.reset();
@@ -140,6 +142,7 @@ export class CodexHandoff {
         text: this.acceptedText,
         blockOrdinal: this.acceptedBlockOrdinal,
         promptLine: this.acceptedPromptLine,
+        at: Date.now(),
       };
     }
     this.draining = false;
@@ -361,12 +364,28 @@ export class CodexHandoff {
    * render frame in which the log commits the active slot or ends the turn.
    */
   visibleStream(codexTurn) {
-    if (!this.acceptedText) return null;
+    if (!this.acceptedText) return this.heldStream(codexTurn);
     const turn = this._effectiveTurn(codexTurn);
     if (turn?.stage === "completed" || turn?.stage === "assistant_logged") return null;
     if (turn && turn.stage === "idle" && turn.epoch > 0) return null;
     if (turn && this.acceptedEpoch !== turn.epoch && turn.epoch > 0) return null;
     if (turn && this.acceptedEpoch === turn.epoch && turn.assistantCount > this.acceptedAssistantCount) return null;
     return this.acceptedText;
+  }
+
+  /**
+   * A reply the screen showed, then replaced with a tool call before the log had it (the log
+   * writes the reply a moment after the tool starts). Dropping it made the first sentence
+   * vanish and come back with the tool's thread link. Keep it until the log commits that slot
+   * (assistantCount grows), the turn ends, or HOLD_MS passes.
+   */
+  heldStream(codexTurn) {
+    const slot = this.drainedSlot;
+    if (!slot?.text || Date.now() - (slot.at ?? 0) > HOLD_MS) return null;
+    const turn = this._effectiveTurn(codexTurn);
+    if (!turn || turn.stage === "completed" || turn.stage === "assistant_logged") return null;
+    if (turn.stage === "idle" && turn.epoch > 0) return null;
+    if (slot.epoch !== turn.epoch || (turn.assistantCount ?? 0) > slot.assistantCount) return null;
+    return slot.text;
   }
 }

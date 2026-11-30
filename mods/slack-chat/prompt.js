@@ -23,9 +23,12 @@ const CHECKBOX = /^(?:\[([ xX✓✔])\]|(☐|☑))\s+/;
 const PROMPT_HEADER = /^\s*(?:Would you like to\b|Do you want to\b|Allow\s+\S+.*\?|Approaching rate limits\b|Rate limit reached\b)/i;
 const TRANSCRIPT_LINE = /^\s*(?:[›❯•●⏺]\s+|Worked for\s+\d)/i;
 const TABLE_OR_RULE = /[─━—]{4,}|[┌┬┐├┼┤└┴┘│]/;
+const TABS = /^\s*(?:←\s+)?(?:[☐☒☑✔✓]\s+\S[^☐☒☑✔✓]*){1,}(?:→\s*)?$/;
+// Claude draws its question with a bar on the left ("│ Which layout…"): text, not a table.
+const QUOTE = /^\s*│\s?/;
 const FIELD_OR_CMD = /^(?:(?:Environment|Reason|Command|Directory|Working directory|Path|File|Host|Tool):\s|\$\s)/i;
 
-// { question, options: [text], selected, multi?, checked?, boxes? } or null when the screen has no menu.
+// { question, options: [label], details: [description or ""], selected, multi?, checked?, boxes? } or null when the screen has no menu.
 export function parsePrompt(screen) {
   // A ✔ marks the current choice; read it as an indent, so its line lines up.
   const current = new Set();
@@ -43,21 +46,30 @@ export function parsePrompt(screen) {
   const isOption = (l) => MARKER.test(l) || (l.trim() && depth(l) === indent && !HINT.test(l) && !RULE.test(l));
   const continues = (l) => l.trim() && depth(l) > indent && !HINT.test(l) && !RULE.test(l);
 
+  // Claude's question menu puts a rule between "Type something." and "Chat about this": a rule
+  // with numbered options on both sides is inside the menu.
+  const numbered = (l) => isOption(l ?? "") && NUMBER.test((l ?? "").replace(MARKER, ""));
+  const inside = (i) => isOption(lines[i]) || continues(lines[i])
+    || (RULE.test(lines[i]) && numbered(lines[i + 1]) && numbered(lines.slice(0, i).findLast((l) => l.trim() && !continues(l))));
   let first = at;
-  while (first > 0 && (isOption(lines[first - 1]) || continues(lines[first - 1]))) first--;
+  while (first > 0 && inside(first - 1)) first--;
   while (first < at && !isOption(lines[first])) first++;
   let last = at;
-  while (last + 1 < lines.length && (isOption(lines[last + 1]) || continues(lines[last + 1]))) last++;
+  while (last + 1 < lines.length && inside(last + 1)) last++;
   const options = [];
+  const details = [];
   const checked = [];
   const boxes = [];
   let hasCheckbox = false;
   let selected = 0;
   for (let i = first; i <= last; i++) {
     const l = lines[i];
+    if (RULE.test(l)) continue;
     let text = l.replace(MARKER, "").replace(NUMBER, "").trim();
-    if (!isOption(l)) { options[options.length - 1] += " " + text; continue; }
+    // Deeper lines under an option: its description, kept apart from the label.
+    if (!isOption(l)) { const d = details.length - 1; details[d] = details[d] ? `${details[d]} ${text}` : text; continue; }
     if (i === at) selected = options.length;
+    details.push("");
     const box = CHECKBOX.exec(text);
     if (box) {
       hasCheckbox = true;
@@ -77,22 +89,23 @@ export function parsePrompt(screen) {
   while (top > 0 && !RULE.test(lines[top - 1])) top--;
   for (let i = top; i < first; i++) {
     if (PROMPT_HEADER.test(lines[i])) { top = i; break; }
-    if (TRANSCRIPT_LINE.test(lines[i]) || TABLE_OR_RULE.test(lines[i])) {
+    if (TRANSCRIPT_LINE.test(lines[i]) || (TABLE_OR_RULE.test(lines[i]) && !QUOTE.test(lines[i]))) {
       while (i + 1 < first && lines[i + 1].trim() && !PROMPT_HEADER.test(lines[i + 1])) i++;
       top = i + 1;
     }
   }
-  const question = reflow(lines.slice(top, first));
+  // Claude's tab bar over a question ("←  ☐ Layout  ☐ Scope  ✔ Submit  →") isn't part of it.
+  const question = reflow(lines.slice(top, first).filter((l) => !TABS.test(l)));
   return hasCheckbox
-    ? { question, options, selected, multi: true, checked, boxes }
-    : { question, options, selected };
+    ? { question, options, details, selected, multi: true, checked, boxes }
+    : { question, options, details, selected };
 }
 
 // Terminal-wrapped text as paragraphs.
 export function reflow(lines) {
   const out = [];
   for (const raw of lines) {
-    const l = raw.trim();
+    const l = raw.replace(QUOTE, "").trim();
     if (!l) { out.push(""); continue; }
     if (FIELD_OR_CMD.test(l) && out.length && out.at(-1) !== "") out.push("");
     out.push(l);

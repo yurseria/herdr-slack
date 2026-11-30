@@ -151,7 +151,33 @@ starts again from the left. It moves only while the agent works and the chat is 
   - 터미널 starts a shell per channel (`hc run --bg --keep --no-parent`, label `slack.panel=<space>`,
     no Herdr tab), and swaps to that channel's shell when you change channels.
 - Hovering a message darkens its row and floats an icon toolbar at its top right: copy, plus "스레드에
-  댓글 달기" on replies or "수정해서 다시 보내기" on yours, each with a tooltip.
+  댓글 달기" on replies or "수정해서 다시 보내기" on yours, each with a tooltip. On a message taller than
+  the chat, scrolled so its top is out of view, the toolbar stays at the top of the chat (inside the
+  message) until the message's bottom comes up to it.
+- The agent's question (Claude's AskUserQuestion) opens a box over the composer drawn like a Slack app
+  message: a 4px bar in the agent's color (Claude `#d97757`), its 20px face, name and APP badge, "님이 답을
+  기다리고 있어요", the question's headers as steps when it asks several, the whole question (15px), then
+  radio buttons (checkboxes for multi-select) with each option's label (14px bold) and description (13px
+  muted) wrapping, "Type something." as an input, and under a divider a green 보내기 (선택 완료 for
+  multi-select), outlined 대화로 이야기하기 (Chat about this) and 건너뛰기 (Esc). The box is the theme's
+  `raised` on the chat's background with an `input` border; the row under the terminal's cursor shows the
+  chat's background. Clicking an option moves the terminal's selection there; 보내기 answers. A question
+  only the screen shows (a permission prompt) gets the same box from the screen.
+- The question also stays in the conversation as an attachment (bar on the left): one line naming it while
+  the box is up, then the question with "✓ 답 …", or "답하지 않고 닫았어요" after Esc.
+- Your messages show tags you typed (`<div>`) as text; Claude Code's `<pasted_content id="…">` wrappers
+  (and `<\pasted_content …>` / `<\/pasted_content …>` for a paste inside a paste) are dropped, also when
+  copying or editing the message.
+- A message being sent stays right after the message that was last when you sent it, also when that one
+  has been folded into a thread link; not found at all, it goes last, not above the page.
+- The agent's first sentence before a tool run stays in the chat (up to 10s) until the log has it, instead
+  of disappearing and coming back with the thread link.
+- Losing the composer's focus within 60s of typing (a redraw, a toast) puts it back after 350ms, unless you
+  clicked elsewhere, focused another field, left the app or opened a menu, palette or dialog. Each restore
+  is logged to `data/slack-chat/focus-restore.log` (last 50 lines).
+- When the chat's drawing stops (Herdr's "This view could not be re-rendered"), the chat reloads itself
+  after 2s, 5s, 15s and 45s while you look at it, then posts a notification whose click reloads once more.
+  The count starts over after 10 quiet minutes.
 - A thread link or the thread button opens the thread pane on the right (300–900px; drag its left
   edge). Work threads list the turn's tool runs and thinking. Reply threads ask side questions about
   that reply without stopping the agent.
@@ -343,6 +369,22 @@ starts again from the left. It moves only while the agent works and the chat is 
 - Section dragging is built from `on_mouse_down`/`on_mouse_move`/`on_mouse_up`; GPUI drag-and-drop
   for elements isn't exposed. `on_size_change` only fires on a change, so each paging step also
   moves on after 400ms.
+- Claude logs AskUserQuestion's `tool_use` before the person answers, so the chat takes the question
+  from the log (the screen keeps only the last 60 lines and cuts a long question's top). Its result is
+  `Your questions have been answered: "Q"="A"` or, after Esc, an error. On screen Claude draws the
+  question with a `│` bar on the left: a screen parser that drops table lines drops the question too.
+  A rule sits between "Type something." and "Chat about this"; read across it, or the box vanishes when
+  the cursor is on "Chat about this".
+- `pbcopy` run from the app has no UTF-8 locale and copies nothing for text with Korean in it: run it as
+  `env -u LC_ALL LC_CTYPE=UTF-8 pbcopy`.
+- The markdown view takes `<…>` as HTML and hides unknown tags: draw the person's messages with
+  `raw_html(false)`.
+- A stopped draw keeps being retried by Herdr, so `render`'s start time keeps moving: keep the first
+  failure's time (`brokenSince`) to tell how long it has been stuck. Reloading writes
+  `mods/slack-chat/reload.stamp` (a visible name: Herdr ignores hidden files when reloading); keep it out
+  of git.
+- The composer's blur handler runs for every focus change; count only losses within 60s of typing, and
+  check `herdr-app status` overlays before taking focus back.
 - Tested on macOS at 2× only.
 
 ## Done when
@@ -364,6 +406,9 @@ starts again from the left. It moves only while the agent works and the chat is 
   the bar, rail and sidebar. Switching the system to dark repaints the window as before.
 - The pen with an empty folder and a first message adds a tab to #일반 named after the message.
 - A finished agent's notification appears at the top right.
+- An agent's AskUserQuestion with long option descriptions shows whole in the box over the composer;
+  clicking the second option and 보내기 answers it, and the conversation then shows "✓ 답 …".
+- Copying a message with Korean text and pasting it elsewhere gives the same text.
 - Dragging a repository section above your own sections keeps that order after a restart.
 - 내 활동 shows yesterday's sessions under 어제 with their times; 읽지 않은 항목 leaves only red-dot
   sessions.

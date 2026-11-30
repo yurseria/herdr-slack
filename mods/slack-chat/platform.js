@@ -6,9 +6,11 @@ import { exec } from "herdr";
 const sh = (script, ...args) => exec("sh", ["-c", script, "sh", ...args]);
 
 // Puts text on the clipboard; false when no clipboard tool is installed.
+// pbcopy reads its input in the locale's encoding: started from the app, without a UTF-8 locale,
+// it put nothing on the clipboard for text with Korean in it. So it gets one.
 export async function copyText(text) {
   const r = await sh(`
-    if command -v pbcopy >/dev/null 2>&1; then printf "%s" "$1" | pbcopy
+    if command -v pbcopy >/dev/null 2>&1; then printf "%s" "$1" | env -u LC_ALL LC_CTYPE=UTF-8 pbcopy
     elif [ -n "$WAYLAND_DISPLAY" ] && command -v wl-copy >/dev/null 2>&1; then printf "%s" "$1" | wl-copy
     elif command -v xclip >/dev/null 2>&1; then printf "%s" "$1" | xclip -selection clipboard
     elif command -v xsel >/dev/null 2>&1; then printf "%s" "$1" | xsel --clipboard --input

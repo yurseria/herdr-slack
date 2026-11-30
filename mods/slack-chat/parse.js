@@ -231,7 +231,7 @@ function normalizeQuestionList(items) {
         }).filter(Boolean)
       : [];
     if (!title && !options.length) continue;
-    out.push({ id: item.id ?? null, header, question: text || header, title, options });
+    out.push({ id: item.id ?? null, header, question: text || header, title, options, multi: Boolean(item.multiSelect ?? item.multi_select ?? item.multiple) });
   }
   return out;
 }
@@ -496,6 +496,22 @@ export class Transcript {
     if (id) this.tools.set(id, item);
   }
 
+  // The result of Claude's AskUserQuestion: 'User has answered your questions: "Q"="A", ...' or,
+  // closed with Esc, an error.
+  claudeAnswer(id, content, error) {
+    const target = this.entries.find((e) => e.kind === "question" && e.id === id);
+    if (error) {
+      if (target && !target.answered) target.closed = true;
+      if (this.pendingQuestion === target) this.pendingQuestion = null;
+      this.revision++;
+      return;
+    }
+    const text = toText(content);
+    const answers = [...text.matchAll(/"(?:[^"\\]|\\.)*"="((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].trim()).filter(Boolean);
+    this.answerQuestion(answers.join(", ") || null, id);
+    this.revision++;
+  }
+
   toolResult(id, content, error) {
     const item = this.tools.get(id);
     if (!item) return;
@@ -716,6 +732,7 @@ export class Transcript {
       for (const b of c) {
         if (b.type === "text") texts.push(b.text);
         else if (b.type === "image" && b.source?.data) images.push({ data: b.source.data, ext: extOf(b.source.media_type) });
+        else if (b.type === "tool_result" && this.questionCallIds.has(b.tool_use_id)) this.claudeAnswer(b.tool_use_id, b.content, b.is_error);
         else if (b.type === "tool_result") this.toolResult(b.tool_use_id, b.content, b.is_error);
       }
       if (texts.length || images.length) this.user(texts.join("\n"), images);
@@ -756,7 +773,11 @@ export class Transcript {
             this.turnState.stage = "assistant_logged";
           }
         } else if (b?.type === "tool_use") {
-          this.toolUse(b.id, b.name, b.input);
+          // Claude's question to the person: a question card in the conversation (not a tool run
+          // folded into the work thread), with its options and their descriptions.
+          const qs = b.name === "AskUserQuestion" ? normalizeQuestionList(b.input?.questions) : [];
+          if (qs.length) this.question(b.id, qs);
+          else this.toolUse(b.id, b.name, b.input);
           if (this.turnState) {
             this.turnState.toolCount++;
             if (this.turnState.stage !== "completed") this.turnState.stage = "awaiting_text";

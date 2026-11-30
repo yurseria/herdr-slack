@@ -10,6 +10,8 @@ import {
   layout, keys, window as appWindow,
 } from "herdr";
 import * as fs from "fs/promises";
+import { watchRender, reloadChat, markBooted } from "./recover.js";
+import { keepFocus } from "./focuskeep.js";
 import { Buffer } from "buffer";
 import { createHash } from "crypto";
 import { Transcript, parseAgyModel } from "./parse.js";
@@ -42,7 +44,7 @@ import { ChatAttention } from "./attention.js";
 import { IdentifyFeedback, identifyKey } from "./identify.js";
 import { Outbox, outboxScope } from "./outbox.js";
 import { herdr, chatTab, away, hide, show, switchView } from "./backstage.js";
-import { messageRow, authorOf, typingLine, slackTyping, dateDivider, dayKey, clock, dayLabel, programFace, userFace, shimmerText, SHIMMER_SWEEP_MS, strong } from "./look.js";
+import { messageRow, authorOf, typingLine, slackTyping, dateDivider, dayKey, clock, dayLabel, programFace, userFace, shimmerText, SHIMMER_SWEEP_MS, strong, nameColor } from "./look.js";
 import { threadify, lastAt, replyQuestion, mainStart, mainCount } from "./threads.js";
 import { quickFeed } from "./flockfeed.js";
 import { withoutEnter } from "./enter.js";
@@ -79,10 +81,11 @@ const SHIMMER_KICK_MS = 50;
 const THREAD_MIN_W = 300;
 const THREAD_MAX_W = 900;
 
-// Claude Code logs pasted text inside <pasted_content id="…">…</pasted_content id="…">.
-// Show and copy only what was pasted.
-const unwrapPasted = (text) => String(text ?? "")
-  .replace(/<pasted_content(?:\s+id="[^"]*")?>\n?([\s\S]*?)\n?<\/pasted_content(?:\s+id="[^"]*")?>/g, "$1");
+// Claude Code logs pasted text inside <pasted_content id="…">…</pasted_content id="…">, and a paste
+// inside a paste as <\pasted_content id="…"> … <\/pasted_content id="…">. Those wrappers aren't the
+// person's words: show and copy only what was pasted. Tags the person typed themselves stay.
+const PASTE_TAG = /\n?<\\?\/?pasted_content\b[^>\n]*>\n?/g;
+const unwrapPasted = (text) => String(text ?? "").replace(PASTE_TAG, "\n").replace(/\n{3,}/g, "\n\n").trim();
 
 const keepBreaks = (text) => String(text ?? "").split(/(```[\s\S]*?```)/g)
   .map((part, i) => (i % 2 ? part : part.replace(/\n/g, "  \n"))).join("");
@@ -407,8 +410,9 @@ export default class Chat extends View {
     this.input.on("submit", (e, cx) => { if (!e?.shift) this.send(cx); });
     this.input.on("paste_other", (_e, cx) => this.pasteImage(cx));
     this.input.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
-    this.input.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
+    this.input.on("blur", (_e, cx) => { this.inputFocused = false; keepFocus(this, cx); cx.notify(); });
     this.input.on("change", (_e, cx) => {
+      this.typedAt = Date.now();
       const typedNow = this.input.value();
       if (typedNow !== this.typed[1]) this.typed = [this.typed[1], typedNow];
       if (!this.settingHistory) this.historyIdx = null;
@@ -432,8 +436,11 @@ export default class Chat extends View {
     });
     this.search = InputState.new({ placeholder: "Search this conversation" });
     this.search.on("change", (_e, cx) => { this.off = 0; cx.notify(); });
+    // 이 채팅의 다른 입력칸으로 옮긴 포커스는 focuskeep.js 가 되돌리지 않는다.
+    for (const state of [this.search, this.promptInput]) state.on("focus", () => { this.otherFocusAt = Date.now(); });
     this.sideInput = TextareaState.new({ placeholder: "Ask about this conversation…" });
     this.sideInput.set_auto_grow(1, 6);
+    this.sideInput.on("focus", () => { this.otherFocusAt = Date.now(); });
     this.sideInput.on("submit", (e, cx) => {
       if (e?.shift) return;
       const q = this.sideInput.value().trim();
@@ -479,6 +486,7 @@ export default class Chat extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
+        if (c === "reload") { reloadChat(true); continue; }
         if (!this.chatVisible()) continue;
         if (c === "focus") this.input.focus();
         if (c === "search") this.openSearch(cx);
@@ -493,6 +501,8 @@ export default class Chat extends View {
     }
     cx.timer.every(2000, (cx) => this.check(cx));
     this.check(cx);
+    markBooted();
+    watchRender(this, cx);
   }
 
   get term() {
@@ -1810,17 +1820,37 @@ export default class Chat extends View {
       btn("copy", copied ? "check" : "copy", copied ? "복사했어요" : "복사", (cx) => this.copyOut(text, key, cx)),
       e.kind === "assistant"
         ? btn("thread", "thread", "스레드에 댓글 달기", (cx) => this.openReplyThread(e, cx))
-        : btn("edit", "edit", "수정해서 다시 보내기", (cx) => { this.input.set_value(""); this.input.replace(e.text); this.input.focus(); cx.notify(); }),
+        : btn("edit", "edit", "수정해서 다시 보내기", (cx) => { this.input.set_value(""); this.input.replace(unwrapPasted(e.text)); this.input.focus(); cx.notify(); }),
     ];
     return div().id(`hover-${e.key}`).relative().ml(-16).mr(-16).px(16).py(2)
       .on_hover((hovering, cx) => {
-        if (hovering && this.rowHover !== key) { this.rowHover = key; cx.notify(); }
-        else if (!hovering && this.rowHover === key) { this.rowHover = null; cx.notify(); }
+        if (hovering && this.rowHover !== key) { this.rowHover = key; this.rowBox = null; cx.notify(); }
+        else if (!hovering && this.rowHover === key) { this.rowHover = null; this.rowBox = null; cx.notify(); }
+      })
+      // Where the row is on screen, for keeping the toolbar in view (below).
+      .on_mouse_move((ev, cx) => {
+        if (this.rowHover !== key || !ev.bounds) return;
+        const before = this.toolbarTop(key);
+        this.rowBox = { key, y: ev.bounds.y, height: ev.bounds.height, off: this.off };
+        if (this.toolbarTop(key) !== before) cx.notify();
       })
       .when(on, (el) => el.bg(t.surface))
       .child(row)
-      .when(on, (el) => el.child(h_flex().absolute().top(-16).right(20).p(2).gap(2).rounded(8)
+      .when(on, (el) => el.child(h_flex().absolute().top(this.toolbarTop(key)).right(20).p(2).gap(2).rounded(8)
         .border_1().border_color(t.border).bg(t.background).shadow_md().children(buttons)));
+  }
+
+  // The hover toolbar sits just above a message's top right. A message taller than the chat, scrolled
+  // so its top is out of view, would take it out of view too: then it stays at the top of the chat,
+  // inside the message, until the message's bottom comes up to it.
+  toolbarTop(key) {
+    const box = this.rowBox, view = this.chatBounds;
+    if (box?.key !== key || !view) return -16;
+    const zoom = settings().zoom || 1;
+    // The row moved by however much the chat scrolled since the pointer last moved.
+    const rowTop = box.y / zoom + (this.off - box.off);
+    const want = view.y / zoom + 8 - rowTop;
+    return Math.round(Math.max(-16, Math.min(want, box.height / zoom - 44)));
   }
 
   shimmer(text, t, key = "glow-text") {
@@ -1910,7 +1940,7 @@ export default class Chat extends View {
       body = v_flex().gap(10)
         .when(Boolean(prompt?.text), (el) => el.child(messageRow(t, { author: "user", head: true, at: prompt.sentAt,
           userName: this.discordUser(), userImage: this.discordUserImage(),
-          body: div().text_size(14).line_height("21px").child(this.markdown(`th-q-${th.turn}`, keepBreaks(unwrapPasted(prompt.text)).slice(0, 1200))) })))
+          body: div().text_size(14).line_height("21px").child(this.markdown(`th-q-${th.turn}`, keepBreaks(unwrapPasted(prompt.text)).slice(0, 1200), true)) })))
         .child(divider(`${items.length}개의 댓글`))
         .when(items.length === 0, (el) => el.child(div().text_size(13).text_color(t.dim).child("아직 댓글이 없어요.")))
         .children(items.map((e, i) => this.entry(e, t, working && i === items.length - 1, items[i + 1]?.kind)));
@@ -2360,7 +2390,7 @@ export default class Chat extends View {
       this.syncAsking?.();
       const seq = ++this.screenSeq;
       cx.spawn(async (cx) => {
-        const r = await hc(["read", this.term, "--lines", "40"]);
+        const r = await hc(["read", this.term, "--lines", "60"]);
         if (seq !== this.screenSeq) return;
         this.screen = r.stdout.replace(/\s+$/, "");
         this.trustFolder();
@@ -3586,8 +3616,10 @@ export default class Chat extends View {
     });
   }
 
-  markdown(id, text) {
-    const raw = (key, value) => TextView.markdown(key, value).selectable(true)
+  // literal: HTML tags in the text show as typed (the person's messages) instead of being taken as HTML,
+  // which hid a tag someone typed.
+  markdown(id, text, literal = false) {
+    const raw = (key, value) => TextView.markdown(key, value).selectable(true).when(literal, (v) => v.raw_html(false))
       .on_link_click((url, cx) => this.openFilePreview(url, cx));
     if (!text.includes("|")) return raw(id, text);
     const parts = splitMarkdownTables(text);
@@ -3637,10 +3669,10 @@ export default class Chat extends View {
               .when(Number.isFinite(file.bytes), el => el.child(div().text_size(10.5).text_color(t.dim)
                 .child(file.bytes < 1024 ? `${file.bytes} B` : `${Math.round(file.bytes / 1024)} KB`))))))))
         .when(Boolean(e.text), el => el.child(v_flex().w_full().min_w(0).text_size(15).line_height("22px").text_color(t.foreground)
-          .child(this.markdown(e.key, keepBreaks(emojify(unwrapPasted(e.text)))))))
+          .child(this.markdown(e.key, keepBreaks(emojify(unwrapPasted(e.text))), true))))
         .when(!this.slackLook, (col) => col.child(h_flex().h(20).gap(4).when(on, (el) => el
           .child(this.tinyButton(`copyu-${e.key}`, this.copied === `u-${e.key}` ? "check" : "copy", "Copy", (_e, cx) => this.copyOut(unwrapPasted(e.text), `u-${e.key}`, cx), t))
-          .child(this.tinyButton(`edit-${e.key}`, "edit", "Edit and send again", (_e, cx) => { this.input.set_value(""); this.input.replace(e.text); this.input.focus(); cx.notify(); }, t)))));
+          .child(this.tinyButton(`edit-${e.key}`, "edit", "Edit and send again", (_e, cx) => { this.input.set_value(""); this.input.replace(unwrapPasted(e.text)); this.input.focus(); cx.notify(); }, t)))));
     }
     if (e.kind === "assistant") {
       // On hover, Copy for the whole reply, in a row under it that's always there.
@@ -4323,59 +4355,54 @@ export default class Chat extends View {
     cx.notify();
   }
 
+  // The agent's question in the conversation, as a Slack attachment: a bar in the agent's color.
+  // While the box over the message box asks it, the card only names it (the box has the question
+  // and its choices); otherwise it shows the question, its choices to click, and once answered, the answer.
   questionCard(e, t) {
     const active = !e.answered && !e.closed;
     const questions = e.questions ?? [];
-    const hasOptions = questions.some((q) => (q.options?.length ?? 0) > 0);
-    const statusText = e.answered
-      ? (e.answer ? `Answered: ${e.answer}` : "Answered")
-      : e.closed
-        ? "Closed"
-        : hasOptions
-          ? "Choose an option or reply below"
-          : "Reply below to answer";
-    const card = v_flex().w_full().min_w(0).px(12).py(10).gap(8).rounded(10)
-      .bg(t.raised).border_1().border_color(active ? t.blocked : t.border)
-      .child(h_flex().w_full().min_w(0).gap(8).items_center()
-        .child(div().flex_none().text_size(11).font_semibold().text_color(active ? t.blocked : t.muted).child("Question"))
-        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(statusText)));
+    const program = this.terminal()?.program;
+    const inBox = active && this.t?.pendingQuestion === e && this.askShown();
+    const bar = active ? nameColor(t, program) : t.border;
+    const card = (body) => h_flex().w_full().min_w(0).max_w(760).gap(12).py(2)
+      .child(div().flex_none().w(4).rounded(2).bg(bar)).child(body);
+    if (inBox) {
+      const names = questions.map((q, i) => q.header || q.question || `질문 ${i + 1}`).join(" · ");
+      return card(h_flex().flex_1().min_w(0).gap(8).items_center().py(4)
+        .child(div().flex_none().text_size(13).font_semibold().text_color(strong(t)).child("질문"))
+        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.muted).child(names))
+        .child(div().flex_none().text_size(12).text_color(t.dim).child("아래에서 답해 주세요")));
+    }
+    const multiQ = questions.length > 1;
+    const body = v_flex().flex_1().min_w(0).gap(8).py(2);
     for (let qi = 0; qi < questions.length; qi++) {
       const q = questions[qi];
-      const qBox = v_flex().w_full().min_w(0).gap(6);
-      if (q.header && q.header !== q.question) {
-        qBox.child(div().text_size(11).font_semibold().text_color(t.muted).child(q.header));
-      }
-      const body = q.question || q.title;
-      if (body) {
-        qBox.child(div().w_full().min_w(0).text_color(t.foreground).child(this.markdown(`qc-${e.key}-${qi}`, body)));
-      }
+      if (q.header && q.header !== q.question) body.child(div().text_size(12).font_semibold().text_color(t.muted).child(q.header));
+      const text = q.question || q.title;
+      if (text) body.child(div().w_full().min_w(0).text_size(15).line_height("23px").text_color(t.foreground).child(this.markdown(`qc-${e.key}-${qi}`, text)));
       if (active && q.options?.length) {
-        const hasDesc = q.options.some((opt) => Boolean(opt.description));
-        const multiQ = questions.length > 1;
-        const optWrap = hasDesc ? v_flex().w_full().gap(4) : h_flex().w_full().flex_wrap().gap(6);
-        for (let oi = 0; oi < q.options.length; oi++) {
-          const opt = q.options[oi];
+        body.child(v_flex().w_full().min_w(0).gap(2).children(q.options.map((opt, oi) => {
           const reply = multiQ ? `${q.header || `Q${qi + 1}`}: ${opt.label}` : opt.label;
-          const btn = this.button(`qc-${e.key}-${qi}-${oi}`, opt.label, (_, cx) => this.answerQuestionCard(e, reply, cx), t, oi === 0);
-          if (hasDesc && opt.description) {
-            optWrap.child(h_flex().w_full().min_w(0).gap(8).items_center()
-              .child(btn)
-              .child(div().flex_1().min_w(0).text_size(11).text_color(t.muted).child(opt.description)));
-          } else {
-            optWrap.child(btn);
-          }
-        }
-        qBox.child(optWrap);
+          return this.askOption(`qc-${e.key}-${qi}-${oi}`, { label: opt.label, detail: opt.description, chosen: false, inBox: false },
+            (_, cx) => this.answerQuestionCard(e, reply, cx), t);
+        })));
       }
-      card.child(qBox);
     }
-    return card;
+    if (e.answered) {
+      body.child(h_flex().gap(6).items_center().text_size(13)
+        .child(div().flex_none().text_color(t.done ?? t.accent).child("✓"))
+        .child(div().flex_none().text_color(t.muted).child("답"))
+        .child(div().flex_1().min_w(0).font_semibold().text_color(strong(t)).child(e.answer || "답했어요")));
+    } else if (e.closed) {
+      body.child(div().text_size(12).text_color(t.dim).child("답하지 않고 닫았어요"));
+    }
+    return card(body);
   }
 
   promptQuestion(id, question, t) {
     const mono = settings().font_family;
     const blocks = (question ?? "").split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
-    return v_flex().w_full().min_w(0).max_h(240).overflow_y_scrollbar().gap(6)
+    return v_flex().id(`${id}-scroll`).w_full().min_w(0).max_h(320).overflow_y_scrollbar().gap(6)
       .children(blocks.map((b, i) => {
         if (/^\$\s+/.test(b)) {
           const escaped = b.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -4392,55 +4419,183 @@ export default class Chat extends View {
       }));
   }
 
-  // A question on the agent's terminal: its text, and its choices as buttons
-  // that move the selection there and confirm. Without a menu, the screen itself.
+  // Slack's buttons: the primary one green (the theme's solid), the others outlined.
+  slackButton(id, text, action, t, primary = false) {
+    return div().id(id).flex_none().h(30).px(12).flex().items_center().rounded(6).cursor_pointer()
+      .text_size(13).font_semibold()
+      .when(primary, (b) => b.bg(t.solid).text_color(t.solid_foreground))
+      .when(!primary, (b) => b.border_1().border_color(t.input ?? t.border).bg(t.background).text_color(strong(t)))
+      .hover((s) => s.opacity(0.85)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click(action).child(text);
+  }
+
+  // A radio button (or a checkbox, `box`), filled when chosen.
+  radioMark(chosen, box, t) {
+    return div().flex_none().mt(2).size(16).flex().items_center().justify_center()
+      .when(box, (d) => d.rounded(4)).when(!box, (d) => d.rounded_full())
+      .border_1().border_color(chosen ? t.accent : t.input ?? t.dim).bg(chosen ? t.accent : t.background)
+      .when(chosen && box, (d) => d.text_size(11).font_bold().text_color(t.accent_foreground).child("✓"))
+      .when(chosen && !box, (d) => d.child(div().size(6).rounded_full().bg(t.accent_foreground)));
+  }
+
+  // One choice: its radio button, its label, its description under it. Both wrap, never cut off.
+  // `on`: the terminal's cursor is on it.
+  // `inBox`: drawn on the question box's raised background, where a highlight goes darker.
+  askOption(id, { label, detail, on = false, box = false, chosen = on, inBox = true }, onClick, t) {
+    return h_flex().id(id).w_full().min_w(0).items_start().px(10).py(7).gap(10).rounded(6).cursor_pointer()
+      .when(on, (r) => r.bg(inBox ? t.background : t.raised)).hover((s) => s.bg(inBox ? t.background : t.raised))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(onClick)
+      .child(this.radioMark(chosen, box, t))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(div().w_full().min_w(0).text_size(14).line_height("20px").font_semibold().text_color(strong(t)).child(label))
+        .when(Boolean(detail), (c) => c.child(div().w_full().min_w(0).text_size(13).line_height("19px").text_color(t.muted).child(detail))));
+  }
+
+  // The box over the message box is up: the agent is waiting on a question or a menu.
+  askShown() {
+    return Boolean(this.t) && (this.terminal()?.status === "blocked" || Boolean(this.idleAsk));
+  }
+
+  // The question the agent is asking now, from its log (the whole question, headers, option
+  // descriptions) with the terminal's menu for where the selection is. null when no logged
+  // question matches the screen (a permission prompt, the review before submitting answers).
+  liveQuestion() {
+    if (this.idleAsk === "form") return null;
+    const entry = this.t?.pendingQuestion;
+    if (!entry || entry.answered || entry.closed || !entry.questions?.length) return null;
+    const menu = this.screen ? parsePrompt(this.screen) : null;
+    if (this.screen && !menu) return null;
+    const norm = (s) => String(s ?? "").replace(/\s+/g, "").replace(/✓$/, "");
+    // The screen can cut a long question's top: its end is what's sure to be there.
+    const tail = norm(menu?.question).slice(-30);
+    const fits = (q) => (q.options?.length ?? 0) > 0 && (!menu || (menu.options.length >= q.options.length
+      && q.options.every((o, i) => norm(menu.options[i]).startsWith(norm(o.label)))
+      && (!tail || norm(q.question).includes(tail))));
+    const qi = entry.questions.findIndex(fits);
+    return qi < 0 ? null : { entry, qi, q: entry.questions[qi], menu };
+  }
+
+  // Read the screen again soon: a selection moved in the terminal shows there, not in the log.
+  rereadScreen(cx) {
+    const seq = ++this.screenSeq;
+    cx.spawn(async (cx) => {
+      await sleep(cx, 150);
+      const r = await hc(["read", this.term, "--lines", "60"]).catch(() => null);
+      if (seq !== this.screenSeq || !r) return;
+      this.screen = r.stdout.replace(/\s+$/, "");
+      cx.notify();
+    });
+  }
+
+  // What the agent asks, drawn like a Slack app's message with interactive blocks: a bar in the
+  // agent's color, its face and name, the question, radio buttons, then Send and the other actions.
+  // Clicking a choice moves the terminal's selection there; Send (or Enter) answers.
+  //   spec: { id, steps: [{label, state}], question, choices: [{label, detail}], menu, multi }
+  //   menu: the terminal's menu (parsePrompt), or null before its screen is read.
+  askCard(spec, t) {
+    const term = this.terminal();
+    const program = term?.program;
+    const { id, menu, multi } = spec;
+    const all = [...spec.choices];
+    // What the terminal adds after the asked choices: "Type something." and "Chat about this".
+    for (let n = all.length; n < (menu?.options.length ?? 0); n++) all.push({ label: menu.options[n], detail: menu.details?.[n] });
+    const isCustom = (c) => /^(?:type something|other)\b/i.test(c.label);
+    const isChat = (c) => /^chat about this\b/i.test(c.label);
+    const custom = this.promptInput ? all.findIndex(isCustom) : -1;
+    const chat = all.findIndex(isChat);
+    const picked = this.askPick?.id === id && Date.now() - this.askPick.at < 1500 ? this.askPick.n : null;
+    const sel = picked ?? menu?.selected ?? 0;
+    const move = (n, cx) => {
+      const keys = multi && menu?.boxes?.[n] ? toggleChoice(menu?.selected ?? 0, n) : choose(menu?.selected ?? 0, n).slice(0, -1);
+      if (keys.length) hc(["keys", this.term, ...keys]);
+      this.askPick = { id, n, at: Date.now() };
+      this.rereadScreen(cx);
+      cx.notify();
+    };
+    const answered = (cx) => { this.askPick = null; this.screenSeq++; this.screen = this.idleAsk = null; this.syncAsking?.(); cx.notify(); };
+    const send = (_e, cx) => {
+      const typed = custom >= 0 ? this.promptInput.value().trim() : "";
+      if (typed) { this.promptInput.set_value(""); this.submitCustomPrompt(typed, cx); return answered(cx); }
+      hc(["keys", this.term, "enter"]);
+      answered(cx);
+    };
+    const rows = all.map((c, n) => {
+      if (n === chat) return null;
+      if (n === custom) {
+        return h_flex().w_full().min_w(0).items_center().px(10).py(5).gap(10).rounded(6).when(n === sel, (r) => r.bg(t.background))
+          .child(div().id(`${id}-r-${n}`).cursor_pointer().on_click((_e, cx) => move(n, cx)).child(this.radioMark(n === sel, false, t)))
+          .child(div().flex_1().min_w(0).px(8).py(4).rounded(6).border_1().border_color(n === sel ? t.accent : t.input ?? t.border).bg(t.background)
+            .child(Input.new(this.promptInput).text_size(13.5)));
+      }
+      const box = Boolean(multi && (menu?.boxes?.[n] ?? n < spec.choices.length));
+      return this.askOption(`${id}-o-${n}`, { label: c.label, detail: c.detail, on: n === sel, box,
+        chosen: box ? Boolean(menu?.checked?.[n]) : n === sel }, (_e, cx) => move(n, cx), t);
+    }).filter(Boolean);
+    const step = (s) => div().flex_none().px(7).py(1).rounded(10).text_size(11.5)
+      .when(s.state === "on", (c) => c.bg(t.selected).text_color(strong(t)).font_semibold())
+      .when(s.state === "done", (c) => c.text_color(t.muted))
+      .when(s.state === "next", (c) => c.text_color(t.dim))
+      .child(s.state === "done" ? `✓ ${s.label}` : s.label);
+    const head = h_flex().w_full().min_w(0).gap(6).items_center()
+      .child(programFace(t, program, 20, 4))
+      .child(div().flex_none().text_size(14).font_semibold().text_color(nameColor(t, program)).child(program?.name ?? "에이전트"))
+      .child(div().flex_none().px(4).h(15).flex().items_center().rounded(3).bg(t.raised).text_size(10).font_semibold().text_color(t.muted).child("APP"))
+      .child(div().flex_none().text_size(13).text_color(t.muted).child(spec.title ?? "님이 답을 기다리고 있어요"))
+      .children((spec.steps ?? []).map(step))
+      .child(div().flex_1())
+      .child(div().id(`${id}-term`).flex_none().text_size(12).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.showTerminal(cx)).child("터미널 보기"));
+    const actions = h_flex().w_full().gap(8).items_center().flex_wrap()
+      .when(Boolean(menu) || !spec.screen, (h) => h.child(this.slackButton(`${id}-send`, multi ? "선택 완료" : "보내기", send, t, true)))
+      .when(chat >= 0, (h) => h.child(this.slackButton(`${id}-chat`, "대화로 이야기하기",
+        (_e, cx) => { hc(["keys", this.term, ...choose(menu?.selected ?? 0, chat)]); answered(cx); }, t)))
+      .when(Boolean(spec.keys), (h) => h.children(spec.keys))
+      .child(this.slackButton(`${id}-esc`, "건너뛰기", (_e, cx) => { hc(["keys", this.term, "esc"]); answered(cx); }, t))
+      .child(div().flex_1())
+      .when(Boolean(menu), (h) => h.child(div().flex_none().text_size(11.5).text_color(t.dim)
+        .child(multi ? "눌러서 고르고 Space로 바꿀 수 있어요" : "고른 뒤 보내기 · ↑↓ Enter로도 돼요")));
+    const body = v_flex().flex_1().min_w(0).gap(10)
+      .child(head)
+      .when(Boolean(spec.question), (b) => b.child(div().id(`${id}-q`).w_full().min_w(0).max_h(280).overflow_y_scrollbar()
+        .text_size(15).line_height("23px").text_color(t.foreground)
+        .child(spec.questionView ?? this.markdown(`${id}-q`, spec.question))))
+      .when(rows.length > 0, (b) => b.child(v_flex().w_full().min_w(0).gap(2).children(rows)))
+      .when(Boolean(spec.screen), (b) => b.child(spec.screen))
+      .child(div().w_full().h(1).bg(t.border))
+      .child(actions);
+    // Two shades off the chat's background (raised), so the box stands apart from the messages.
+    return h_flex().w_full().min_w(0).gap(12).pl(10).pr(14).py(12).rounded(8).border_1().border_color(t.input ?? t.border).bg(t.raised).shadow_md()
+      .child(div().flex_none().w(4).rounded(2).bg(nameColor(t, program)))
+      .child(body);
+  }
+
+  // The agent's question over the message box (from its log), or, for a question only its screen
+  // shows (a permission prompt, a setup form), what the screen says.
   promptBox(title, t) {
+    const live = this.liveQuestion();
+    if (live) {
+      const { entry, qi, q, menu } = live;
+      const qs = entry.questions;
+      const steps = qs.length > 1
+        ? qs.map((x, i) => ({ label: x.header || `질문 ${i + 1}`, state: i === qi ? "on" : i < qi ? "done" : "next" }))
+        : q.header ? [{ label: q.header, state: "done" }] : [];
+      return this.askCard({ id: `ask-${entry.key}-${qi}`, steps, question: q.question, choices: q.options,
+        menu, multi: Boolean(menu?.multi ?? q.multi) }, t);
+    }
     const form = this.idleAsk === "form";
     const q = form ? null : parsePrompt(this.screen);
-    const hasCustom = Boolean(q?.options?.some((o) => /^(?:type something|other)\b/i.test(o)));
-    const key = (k, label) => this.button(`key-${k}`, label, () => hc(["keys", this.term, k]), t);
+    if (q) {
+      return this.askCard({ id: "ask-screen", title: "님이 확인을 기다리고 있어요", question: q.question,
+        questionView: this.promptQuestion("question", q.question, t),
+        choices: [], menu: q, multi: Boolean(q.multi) }, t); // its choices all come from the menu
+    }
+    const key = (k, label) => this.slackButton(`key-${k}`, label, () => hc(["keys", this.term, k]), t);
     const mono = settings().font_family;
     const lines = (this.screen ?? "").split("\n").filter((l, i, a) => l.trim() || (i > 0 && a[i - 1].trim()));
-    return v_flex().w_full().min_w(0).p(12).gap(10).rounded(10).border_1().border_color(t.blocked).bg(t.background)
-      .child(h_flex().gap(8).items_center()
-        .child(div().flex_1().font_semibold().text_size(12.5).text_color(t.blocked).child(title))
-        .child(this.button("go-term2", "Show terminal", (_e, cx) => this.showTerminal(cx), t)))
-      .when(Boolean(q?.question), (el) => el.child(this.promptQuestion("question", q.question, t)))
-      .when(Boolean(q), (el) => el.child(v_flex().w_full().min_w(0).gap(6).children(q.options.map((o, n) =>
-        h_flex().id(`choice-${n}`).w_full().min_w(0).px(12).py(8).gap(10).rounded(8).cursor_pointer().border_1()
-          .border_color(n === q.selected ? t.accent : t.border).bg(n === q.selected ? t.selected : t.surface)
-          .hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => {
-            if (q.multi && q.boxes?.[n]) {
-              hc(["keys", this.term, ...toggleChoice(q.selected, n)]);
-              q.selected = n;
-              q.checked[n] = !q.checked[n];
-            } else {
-              hc(["keys", this.term, ...choose(q.selected, n)]);
-              this.screenSeq++; this.screen = this.idleAsk = null; this.syncAsking?.();
-            }
-            cx.notify();
-          })
-          .child(div().flex_none().w(16).text_color(q.multi && q.boxes?.[n] && q.checked?.[n] ? t.accent : t.dim)
-            .child(q.multi && q.boxes?.[n] ? (q.checked?.[n] ? "☑" : "☐") : String(n + 1)))
-          .child(div().flex_1().min_w(0).truncate().text_size(12.5).child(o)))))
-        .when(hasCustom && Boolean(this.promptInput), (row) => row.child(h_flex().gap(6).items_center()
-          .child(div().flex_1().child(Input.new(this.promptInput).text_size(12.5)))
-          .child(this.button("choice-custom-send", "Send", (_e, cx) => {
-            const v = this.promptInput.value().trim();
-            if (!v) return;
-            this.promptInput.set_value("");
-            this.submitCustomPrompt(v, cx);
-          }, t)))))
-      .when(!q && lines.length > 0, (el) => el.child(div().text_size(11.5).text_color(t.muted)
-        .when(Boolean(mono), (d) => d.font_family(mono))
-        .child(this.markdown("screen", "~~~~text\n" + lines.slice(-24).join("\n") + "\n~~~~"))))
-      .child(h_flex().gap(6).flex_wrap()
-        .when(!q, (el) => el.child(key("up", "↑")).child(key("down", "↓"))
-          .when(form, (el) => el.child(key("left", "←")).child(key("right", "→")))
-          .child(key("enter", "Enter")))
-        .when(Boolean(q?.multi), (el) => el.child(key("space", "Toggle")).child(key("enter", "Submit")))
-        .child(key("esc", "Esc")));
+    const screen = lines.length ? div().w_full().min_w(0).text_size(11.5).text_color(t.muted).when(Boolean(mono), (d) => d.font_family(mono))
+      .child(this.markdown("screen", "~~~~text\n" + lines.slice(-24).join("\n") + "\n~~~~")) : null;
+    return this.askCard({ id: "ask-form", title: "님이 터미널에서 기다리고 있어요", choices: [], menu: null, screen: screen ?? div(),
+      keys: [key("up", "↑"), key("down", "↓"), ...(form ? [key("left", "←"), key("right", "→")] : []), key("enter", "Enter")] }, t);
   }
 
   contextBadge(t) {
@@ -4661,7 +4816,18 @@ export default class Chat extends View {
     });
   }
 
+  // 시작·끝 시각: 그리기가 중간에 끊기면 끝 시각이 남지 않는다. recover.js 가 이것으로 다시 불러온다.
   render() {
+    // 앞 그리기가 끝나지 않았는데 다시 그린다: Herdr 가 실패한 화면을 다시 시도하는 중. 첫 실패 시각을 남긴다.
+    if ((this.renderStart ?? 0) > (this.renderEnd ?? 0)) this.brokenSince ??= this.renderStart;
+    this.renderStart = Date.now();
+    const view = this.renderView();
+    this.renderEnd = Date.now();
+    this.brokenSince = null;
+    return view;
+  }
+
+  renderView() {
     if (!this.dialog && !this.myPane()) return v_flex().id("root").size_full().p(20)
       .child("Chat owner context is missing or ambiguous. Open a new chat from its agent terminal; no terminal has been selected.");
     if (!this.dialog && !this.chatVisible()) return div().id("root").size_full();
@@ -4703,6 +4869,9 @@ export default class Chat extends View {
         .when(Boolean(this.error), el => el.child(div().text_size(12).text_color(t.dim).child(String(this.error))));
     }
     return v_flex().id("root").size_full().bg(t.background).rounded_b(9).overflow_hidden().text_color(t.foreground).text_size(14)
+      // 창 어디든 마우스를 뗀 때: 사람이 직접 다른 곳을 눌렀으면 focuskeep.js 가 포커스를 되돌리지 않는다.
+      .on_window_mouse_up("left", () => { this.pointerAt = Date.now(); })
+      .on_window_mouse_up("right", () => { this.pointerAt = Date.now(); })
       .key_context(this.presentation ? "ChatRoot ChatPresentation" : "ChatRoot")
       .on_action("chat_no_split", (_e, cx) => cx.stop_propagation())
       .on_action("chat_search", (_e, cx) => (this.searching ? this.closeSearch(cx) : this.openSearch(cx)))
