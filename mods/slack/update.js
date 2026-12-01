@@ -1,5 +1,5 @@
 // 새 버전 알림과 업데이트.
-//   확인   Herdr 가 켜지고 5초 뒤 레일이 GitHub 의 mods/slack/version.json 을 읽어 설치된 version.json 과 견준다.
+//   확인   Herdr 가 켜지고 5초 뒤 레일이 GitHub release 브랜치의 mods/slack/version.json 을 읽어 설치된 version.json 과 견준다.
 //          하루에 한 번까지만 묻는다. 프로필 메뉴의 '새 버전 확인'은 언제든 묻고, 거기서 자동 확인을 끌 수 있다.
 //   알림창 update-dialog: 지금 버전 → 새 버전, 바뀐 점, [이 버전 건너뛰기] [나중에] [지금 업데이트]
 //   업데이트 update.sh 를 data/slack/update 로 복사해 모드와 따로 실행한다(모드 파일이 바뀌면 Herdr 가
@@ -13,8 +13,8 @@ import { strong } from "./parts.js";
 
 const REPO = "yurseria/herdr-slack";
 const SOURCE = {
-  version: `https://raw.githubusercontent.com/${REPO}/main/mods/slack/version.json`,
-  archive: `https://codeload.github.com/${REPO}/tar.gz/refs/heads/main`,
+  version: `https://raw.githubusercontent.com/${REPO}/release/mods/slack/version.json`,
+  archive: `https://codeload.github.com/${REPO}/tar.gz/refs/heads/release`,
 };
 const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
 const RUN_LIMIT_MS = 5 * 60 * 1000;   // 이만큼 지나도 결과가 없으면 실패로 본다
