@@ -108,7 +108,7 @@ starts again from the left. It moves only while the agent works and the chat is 
   hidden; a bordered card like 파일): "저장됨" and `#channel` over the author, time and full markdown
   text, with 채널로 이동 and 저장 취소. 채널로 이동 closes the list, opens that channel's session tab
   and scrolls the chat so the message's top sits near the top, highlighted for 2.5s (found by its time
-  and the start of its text; earlier log is read if needed). Going to any channel or tab closes the
+  and the start of its text; earlier log is read if needed; hovering keeps the highlight). Going to any channel or tab closes the
   list and brings the chat back.
 - 홈 shows channels, DM shows every agent (newest first). 내 활동 lists every session by when it last
   moved, newest first, under day headings (오늘, 어제, 11월 22일 일요일); a 읽지 않은 항목 chip filters to

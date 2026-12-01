@@ -1911,7 +1911,8 @@ export default class Chat extends View {
         this.rowBox = { key, y: ev.bounds.y, height: ev.bounds.height, off: this.off };
         if (this.toolbarTop(key) !== before) cx.notify();
       })
-      .when(on, (el) => el.bg(t.surface))
+      // 채널로 이동으로 온 메시지는 잠시 강조색: 마우스를 올려도 그 색을 지킨다.
+      .when(on || this.jumpFlash === e.key, (el) => el.bg(this.jumpFlash === e.key ? t.selected : t.surface))
       .child(row)
       .when(on, (el) => el.child(h_flex().absolute().top(this.toolbarTop(key)).right(20).p(2).gap(2).rounded(8)
         .border_1().border_color(t.border).bg(t.background).shadow_md().children(buttons)));
@@ -4357,7 +4358,6 @@ export default class Chat extends View {
         const gap = head ? 18 : entry.kind === "threadlink" ? 0 : completed ? 0 : tight ? 6 : 10;
         return v_flex().id(`mrow-${entry.key}`).w_full().mt(index ? gap : 0)
           .when(Boolean(this.jumpTo), (el) => el.on_size_change((size) => { this.jumpTo?.heights.set(entry.key, { h: size.height, gap: index ? gap : 0 }); }))
-          .when(this.jumpFlash === entry.key, (el) => el.bg(t.selected).rounded(6))
           .when(Boolean(divider), (el) => el.child(divider))
           .child(this.slackLook && (entry.kind === "assistant" || entry.kind === "user") && entry.text ? this.slackHoverRow(entry, row, t) : row);
       })))
