@@ -38,6 +38,16 @@ import { splitMarkdownTables } from "./table.js";
 import { sidebarVisible, hoverGeometry } from "./hover-diff.js";
 const SAVED_KEY = "slack.saved"; // the Slack layout's 저장됨 (mods/slack/saved.js)
 const JUMP_KEY = "slack.chatJump"; // 저장됨 → 채널로 이동: { file, at, head, req }
+const FLASH_MS = 2500; // the jumped-to message's highlight, then FADE_MS to a darker one
+const FADE_MS = 600;
+const rgbHex = (c) => [0, 2, 4].map((i) => parseInt(String(c ?? "#000000").replace(/^#/, "").slice(i, i + 2), 16) || 0);
+const mixRgb = (a, b, k) => `#${rgbHex(a).map((x, i) => Math.round(x + (rgbHex(b)[i] - x) * k).toString(16).padStart(2, "0")).join("")}`;
+// The theme's selection color with less saturation: pulled toward the gray of the same brightness.
+const softSelected = (t) => {
+  const [r, g, b] = rgbHex(t.selected);
+  const y = Math.round(0.299 * r + 0.587 * g + 0.114 * b).toString(16).padStart(2, "0");
+  return mixRgb(t.selected, `#${y}${y}${y}`, 0.45);
+};
 import { fileLink, previewKey, previewLayout } from "./preview.js";
 import { diffLines, diffGroups } from "./diff.js";
 import { compactSettings, toolSummary, summaryLine, commandPreview } from "./display.js";
@@ -1834,9 +1844,13 @@ export default class Chat extends View {
   // It is found by its time and the start of its text (keys shift when earlier log is read); if it isn't
   // loaded yet, earlier log is read until it is. The window is widened to include it, its rows are
   // measured (body() records their heights while jumpTo is set), then `off` puts its top near the top
-  // of the chat and the message is highlighted for a moment. A request lapses after 15 s.
+  // of the chat and the message is highlighted (flashColor). A request lapses after 15 s.
   checkJump(cx) {
     if (this.jumpTo) return this.settleJump(cx);
+    if (this.jumpFlash && Date.now() - this.jumpFlash.at > FLASH_MS + FADE_MS && !this.savedPaneOpen()) {
+      this.jumpFlash = null;
+      cx.notify();
+    }
     const j = shared(JUMP_KEY);
     if (!j || j.req === this.jumpSeen || !this.slackLook || !this.file || j.file !== this.file) return;
     if (Date.now() - j.req > 15000) { this.jumpSeen = j.req; return; }
@@ -1852,9 +1866,11 @@ export default class Chat extends View {
       return;
     }
     this.jumpSeen = j.req;
-    let hi = 1;
-    while (hi < 500 && mainStart(list, PAGE * (hi + 1)) > idx) hi++;
-    this.pg = { lo: 0, hi, base: null, step: null };
+    // The page holding it (counted from the end), with one page on each side: drawing everything from
+    // it down to the newest message would be too much at once (the render is interrupted).
+    const after = mainCount(list, list.length) - mainCount(list, idx); // main-column items from it to the end
+    const page = Math.max(0, Math.floor((after - 1) / PAGE));
+    this.pg = { lo: Math.max(0, page - 1), hi: page + 1, base: null, step: null };
     this.jumpTo = { key: list[idx].key, heights: new Map(), since: Date.now() };
     this.off = Math.max(this.off, 25); // off the bottom: the column is placed from its measured top
     cx.notify();
@@ -1875,9 +1891,32 @@ export default class Chat extends View {
     }
     this.off = Math.max(0, Math.min(d + 16 - this.viewH, this.contentH - this.viewH));
     this.jumpTo = null;
-    this.jumpFlash = J.key;
-    cx.timer.after(2500, (cx) => { if (this.jumpFlash === J.key) { this.jumpFlash = null; cx.notify(); } });
+    this.jumpFlash = { key: J.key, at: Date.now() };
+    // After FLASH_MS the highlight darkens over FADE_MS (a few redraws, then it stays).
+    const fade = (cx) => {
+      const f = this.jumpFlash;
+      if (f?.key !== J.key) return;
+      cx.notify();
+      if (Date.now() - f.at < FLASH_MS + FADE_MS) cx.timer.after(100, fade);
+    };
+    cx.timer.after(FLASH_MS, fade);
     cx.notify();
+  }
+
+  // The darker highlight stays while the Slack layout's 저장됨 pane is open, and goes with it.
+  savedPaneOpen() {
+    const tree = layout();
+    const panel = findLayoutNode(tree, "panel");
+    return Boolean(panel) && !panel.hidden && findLayoutNode(tree, "panel-body")?.active === "panel-saved";
+  }
+
+  flashColor(t) {
+    const f = this.jumpFlash;
+    if (!f) return null;
+    const bright = softSelected(t);
+    const dim = mixRgb(bright, t.background, 0.6);
+    const k = Math.min(1, Math.max(0, (Date.now() - f.at - FLASH_MS) / FADE_MS));
+    return mixRgb(bright, dim, k);
   }
 
   // Slack: hovering a message darkens its row and floats a small icon toolbar at its top right.
@@ -1912,7 +1951,7 @@ export default class Chat extends View {
         if (this.toolbarTop(key) !== before) cx.notify();
       })
       // 채널로 이동으로 온 메시지는 잠시 강조색: 마우스를 올려도 그 색을 지킨다.
-      .when(on || this.jumpFlash === e.key, (el) => el.bg(this.jumpFlash === e.key ? t.selected : t.surface))
+      .when(on || this.jumpFlash?.key === e.key, (el) => el.bg(this.jumpFlash?.key === e.key ? this.flashColor(t) : t.surface))
       .child(row)
       .when(on, (el) => el.child(h_flex().absolute().top(this.toolbarTop(key)).right(20).p(2).gap(2).rounded(8)
         .border_1().border_color(t.border).bg(t.background).shadow_md().children(buttons)));
