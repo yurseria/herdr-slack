@@ -13,7 +13,7 @@ import { workspace } from "./workspace.js";
 import { textOn, themeColors } from "./theme.js";
 import { visibleSpaces, visibleAgents } from "./demo.js";
 import { repoPending } from "./repos.js";
-import { VIEW_KEY, sidebarView, icon, programAvatar, withStatusDot, mentionBadge, glass, strong } from "./parts.js";
+import { VIEW_KEY, sidebarView, icon, programAvatar, withStatusDot, mentionBadge, glass, strong, CARD_RADIUS } from "./parts.js";
 
 const HEADER_HEIGHT = 52;
 const ROW_HEIGHT = 28;
@@ -383,14 +383,14 @@ function activityList(t) {
 export function renderChannels(view, t, forced = null) {
   const mode = forced ?? sidebarView(shared);
   // Slack 처럼 창 바탕 위에 모드별 반투명 한 겹(라이트는 거의 흰색, 다크는 어둡게 누른 색).
-  const shell = (child) => v_flex().id("sidebar").size_full().bg(themeColors().side).child(child);
+  const shell = (child) => v_flex().id("sidebar").size_full().rounded_l(CARD_RADIUS).bg(themeColors().side).child(child);
   if (mode === "dms") {
     return shell(agentList(t, "다이렉트 메시지", [...visibleAgents()].sort((a, b) => b.seq - a.seq),
       "아직 에이전트가 없어요. 오른쪽 위 연필을 눌러 Claude 를 시작해 보세요."));
   }
   // 내 활동은 채팅과 같은 바탕에, 채팅과의 경계를 카드 사이 선과 같은 회색으로.
   if (mode === "activity") {
-    return v_flex().id("sidebar").size_full().bg(t.background).border_r_1().border_color(t.border).child(activityList(t));
+    return v_flex().id("sidebar").size_full().rounded_l(CARD_RADIUS).bg(t.background).border_r_1().border_color(t.border).child(activityList(t));
   }
   const space = visibleSpaces().find((s) => s.active) ?? visibleSpaces().find((s) => s.id === focused()?.space);
   if (!space) return shell(div().p(16).text_size(13).text_color(t.muted).child("워크스페이스가 없어요. 왼쪽 + 로 프로젝트를 여세요."));

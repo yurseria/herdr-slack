@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { spaces, panes, agents, run, home, openOverlay } from "herdr";
-import { programAvatar } from "./parts.js";
+import { programAvatar, CARD_RADIUS } from "./parts.js";
 import { icon, strong } from "./parts.js";
 import { agentPane, chatShown, selectView } from "./chatview.js";
 import { cleanTitle, channelNames, tabTitle } from "./look.js";
@@ -77,7 +77,7 @@ export function renderHeader(view, t) {
   const agent = Boolean(tab && agentPane(tab.id));
   const chat = agent && chatShown();
   const panel = panelState();
-  return v_flex().id("header").size_full().bg(t.background).border_b(1).border_color(t.border)
+  return v_flex().id("header").size_full().rounded_tr(CARD_RADIUS).bg(t.background).border_b(1).border_color(t.border)
     .child(h_flex().h(52).flex_none().pl(16).pr(14).gap(10).items_center()
       .child(h_flex().id("channel-title").flex_none().max_w(360).px(6).py(3).gap(4).items_center().rounded(6).cursor_pointer()
         .hover((s) => s.bg(t.raised))

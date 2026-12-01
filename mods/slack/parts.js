@@ -37,6 +37,10 @@ export const SPACE_IMAGE_REQUEST_KEY = "slack.spaceImageRequest";
 // 내 프로필: { name?, image? }. 채팅(slack-chat)도 슬랙 레이아웃에서 이 이름과 사진을 쓴다.
 export const PROFILE_KEY = "slack.profile";
 
+// 본문 카드(layouts/slack.json 의 workspace, radius 12 + 테두리 1px)의 안쪽 모서리. 카드 모서리에 닿는 블록은
+// 제 바탕을 이만큼 둥글게 깎는다(Herdr 는 위쪽 모서리에서 블록 바탕을 잘라 주지 않는다).
+export const CARD_RADIUS = 11;
+
 export const icon = (name, size) => svg(`mods/slack/${name}.svg`).size(size).flex_none();
 
 // 가장 진한 글자(제목, 고른 탭). 다크에선 흰색(ansi15), 라이트에선 본문색. 나머지는 t.muted·t.dim,

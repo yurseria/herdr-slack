@@ -7,11 +7,11 @@
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { shared, setShared, spaces, run, notify, layout } from "herdr";
-import { icon, strong, programAvatar } from "./parts.js";
+import { icon, strong, programAvatar, CARD_RADIUS } from "./parts.js";
 import { timeLabel } from "./activity.js";
 import { profile } from "./spaceimage.js";
 import { themeColors, textOn } from "./theme.js";
-import { openSavedPane, hidePanel } from "./panel.js";
+import { openSavedPane, hidePanel, panelState } from "./panel.js";
 import { herdr } from "./backstage.js";
 import { withLayout, layoutBusy } from "./layoutlock.js";
 import { activeTab } from "./chatview.js";
@@ -142,7 +142,8 @@ function savedCard(t, s, i, picked) {
 export function renderSavedPage(_view, t) {
   const list = savedItems();
   const picked = shared(SAVED_OPEN_KEY);
-  return v_flex().id("saved-page").size_full().bg(t.background)
+  // 머리줄이 숨은 동안 오른쪽 위 모서리는 이 목록(패널이 닫혀 있을 때)이나 패널 칸의 것이다.
+  return v_flex().id("saved-page").size_full().when(!panelState().shown, (el) => el.rounded_tr(CARD_RADIUS)).bg(t.background)
     .child(h_flex().id("saved-page-head").h(49).flex_none().px(20).gap(10).items_center().border_b_1().border_color(t.border)
       .child(div().flex_none().text_size(18).font_bold().text_color(strong(t)).child("저장됨"))
       .child(div().flex_none().text_size(13).text_color(t.muted).child(list.length ? `${list.length}개 항목` : ""))
@@ -179,10 +180,10 @@ export function renderSavedPane(_view, t) {
       .text_size(18).text_color(t.muted).tooltip("닫기").hover((st) => st.bg(t.hover).text_color(strong(t)))
       .on_click(close).child("×"));
   if (!s) {
-    return v_flex().id("saved-pane").size_full().bg(t.background).child(head)
+    return v_flex().id("saved-pane").size_full().when(savedMainOn(), (el) => el.rounded_tr(CARD_RADIUS)).bg(t.background).child(head)
       .child(div().p(16).text_size(13).text_color(t.muted).child("저장됨 목록에서 메시지를 고르면 여기에 보여요."));
   }
-  return v_flex().id("saved-pane").size_full().bg(t.background).child(head)
+  return v_flex().id("saved-pane").size_full().when(savedMainOn(), (el) => el.rounded_tr(CARD_RADIUS)).bg(t.background).child(head)
     .child(v_flex().id("saved-pane-body").flex_1().min_h(0).overflow_y_scroll().px(16).py(14).gap(12)
       .child(h_flex().gap(10).items_start()
         .child(avatar(t, s, 36))

@@ -28,7 +28,8 @@ gradient from the top-left corner, `#9C0000` to `#070C52`.
     the chosen one has a white 19% cell.
   - At the bottom: + (new channel), a moon (theme) and your profile avatar (36px, radius 8) with a
     presence dot in the theme's presence color.
-- **Main card** (6px in from the right and 4px from the bottom, radius 12, 1px white 12% border), holding:
+- **Main card** (6px in from the right and bottom, radius 12, 1px white 12% border; the sidebar, header
+  and saved list round their own backgrounds to 11px where they meet its corners), holding:
   - **Sidebar** (300px, 220–480, resizable; black 28% over the gradient)
     - Header (52px): the workspace name (18px bold) with ⌄, a gear and a pen.
     - "대화 찾기..." field.
