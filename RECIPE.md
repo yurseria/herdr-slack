@@ -32,7 +32,7 @@ gradient from the top-left corner, `#9C0000` to `#070C52`.
   - **Sidebar** (300px, 220–480, resizable; black 28% over the gradient)
     - Header (52px): the workspace name (18px bold) with ⌄, a gear and a pen.
     - "대화 찾기..." field.
-    - Quick links: 읽지 않은 항목 (with a count badge), 다이렉트 메시지, 디렉터리; then a hairline.
+    - Quick links: 읽지 않은 항목 (with a count badge), 디렉터리; then a hairline. DMs are the rail's DM.
     - Sections, each with a 28px head: your own sections, one section per git repository (its name)
       and "채널" for spaces outside any repository, in the order you dragged them (default: yours,
       repositories, 채널); then + 채널 추가, then "다이렉트 메시지" (this channel's agents with

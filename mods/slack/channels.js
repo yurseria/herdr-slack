@@ -265,7 +265,6 @@ function homeList(view, t, space) {
       .on_mouse_up("left", (_e, cx) => endDrag(cx, true))
       .on_hover((on, cx) => { if (!on) endDrag(cx, false); })
       .child(quickLink(t, "unread", "ph-notification-line", "읽지 않은 항목", attention, (_e, cx) => { setShared(UNREAD_ONLY_KEY, true); go("activity")(_e, cx); }))
-      .child(quickLink(t, "dms", "ph-chats-circle-line", "다이렉트 메시지", 0, go("dms")))
       .child(quickLink(t, "directory", "ri-contacts-book-3-line", "디렉터리", 0, openPicker))
       .child(div().mx(16).my(10).h(1).flex_none().bg(glass(t).line))
       .children(order.map((id) => sectionBlock(view, t, id, byId.get(id).nodes)))
