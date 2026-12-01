@@ -1,0 +1,86 @@
+# Pushing to `release` publishes a version:
+#   1. pick the version from the Conventional Commits since the last v* tag (release-plan.sh)
+#   2. Copilot CLI writes the Korean notes shown in the update dialog (falls back to commit subjects)
+#   3. commit mods/slack/version.json as `chore(release): vX.Y.Z`, tag it, merge it into main
+#   4. create the GitHub Release
+# Copilot needs a fine-grained PAT with the "Copilot Requests" permission in COPILOT_GITHUB_TOKEN.
+name: Release
+
+on:
+  push:
+    branches: [release]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: ${{ !startsWith(github.event.head_commit.message, 'chore(release):') }}
+    runs-on: ubuntu-latest
+    env:
+      HAS_COPILOT: ${{ secrets.COPILOT_GITHUB_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Plan
+        id: plan
+        run: |
+          sh .github/scripts/release-plan.sh "$RUNNER_TEMP/release" | tee -a "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/release/subjects.txt"
+
+      - name: Nothing to release
+        if: ${{ steps.plan.outputs.version == '' }}
+        run: echo "Only docs/style/test/build/ci/chore commits since ${{ steps.plan.outputs.base }}; no release."
+
+      - uses: actions/setup-node@v7
+        if: ${{ steps.plan.outputs.version != '' && env.HAS_COPILOT == 'true' }}
+        with:
+          node-version: lts/*
+
+      - name: Write notes with Copilot
+        if: ${{ steps.plan.outputs.version != '' && env.HAS_COPILOT == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: |
+          npm install -g @github/copilot
+          prompt=$(cat .github/scripts/notes-prompt.md)
+          cd "$RUNNER_TEMP/release"
+          copilot -p "$prompt" --allow-tool=write --no-ask-user
+          cat notes.json
+
+      - name: Write version.json
+        if: ${{ steps.plan.outputs.version != '' }}
+        run: |
+          sh .github/scripts/release-apply.sh "${{ steps.plan.outputs.version }}" "$RUNNER_TEMP/release"
+          cat mods/slack/version.json
+
+      - name: Commit, tag and merge into main
+        if: ${{ steps.plan.outputs.version != '' }}
+        env:
+          TAG: v${{ steps.plan.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add mods/slack/version.json
+          git commit -m "chore(release): $TAG"
+          git tag "$TAG"
+          git push origin HEAD:release "$TAG"
+          git fetch origin main
+          git checkout -B main origin/main
+          git merge --no-edit "$TAG"
+          git push origin main
+
+      - name: GitHub Release
+        if: ${{ steps.plan.outputs.version != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.plan.outputs.version }}
+        run: gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/release/release.md"

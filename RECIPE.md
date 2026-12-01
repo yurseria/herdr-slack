@@ -138,11 +138,11 @@ starts again from the left. It moves only while the agent works and the chat is 
   - A click applies at once; typing a color redraws the background 0.5s after the last key.
 
 **Updates**
-- 5s after Herdr starts, the rail reads `mods/slack/version.json` on GitHub (`curl`, 5s limit, at most
+- 5s after Herdr starts, the rail reads `mods/slack/version.json` on the `release` branch (`curl`, 5s limit, at most
   once a day) and compares it with the installed one. A newer version opens a dialog: current → new
   version, its notes, and 이 버전 건너뛰기 · 나중에 · 지금 업데이트.
 - 지금 업데이트 copies `mods/slack/update.sh` to `data/slack/update/` and runs it detached, since Herdr
-  reloads a mod as soon as its files change. It downloads the `main` archive, backs up the mods it
+  reloads a mod as soon as its files change. It downloads the `release` archive, backs up the mods it
   replaces and the themes to `data/slack/backup/<time>/` (last 3 kept), copies `mods/*`, `themes/*.json`
   and `layouts/slack.svg`, and restores the backup if a copy fails. `layouts/slack.json` is left alone
   (it holds your open panes and the theme background). The rail reads `result.json` and posts a
@@ -272,6 +272,7 @@ starts again from the left. It moves only while the agent works and the chat is 
     `workspace.js`, `profilemenu.js`, `spaceimage.js`.
   - `update.js` (check, dialog, start and result), `update.sh` (download, backup, copy, restore),
     `version.json` (`version`, `date`, `notes`).
+  - `.github/workflows/release.yml` with `.github/scripts/`: versioning and notes on push to `release`.
   - `activity.js`: 내 활동. The rail records when each agent's `seq` rises (shared
     `slack.activityAt`); sessions with no time yet take the tab's `changed_at`, else the last row time
     the Flockbook sidecar reads from their log. Filter in shared `slack.activityUnread`. The last
@@ -416,8 +417,10 @@ starts again from the left. It moves only while the agent works and the chat is 
   of git.
 - The composer's blur handler runs for every focus change; count only losses within 60s of typing, and
   check `herdr-app status` overlays before taking focus back.
-- Publishing a new version: raise `version` in `mods/slack/version.json` and write its `notes`;
-  installs compare that file on `main`. Changes to `layouts/slack.json` don't reach installs.
+- Publishing a new version: `git push origin main:release`. The Release workflow picks the version
+  from the Conventional Commits since the last `v*` tag, has Copilot CLI write the Korean `notes`
+  (secret `COPILOT_GITHUB_TOKEN`; commit subjects without it), tags and merges back into `main`.
+  Installs compare `version.json` on `release`. Changes to `layouts/slack.json` don't reach installs.
 - There is no `setTimeout` in a mod; use `cx.timer.after`.
 - Tested on macOS at 2× only.
 
