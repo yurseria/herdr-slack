@@ -41,13 +41,15 @@ function workspaceTile(view, t) {
 }
 
 // 레일 메뉴 하나: 36px 아이콘 칸(고르면 밝은 바탕) + 아래 11px 굵은 이름.
+// 아이콘은 <iconName>-line/fill.svg: Phosphor(ph-, line 자리에 bold), 더 보기만 Remix Icon(ri-).
+// 고른 메뉴는 채운 모양으로 보인다(슬랙처럼).
 function navButton(t, id, iconName, label, on, badge, action) {
   return v_flex().id(`nav-${id}`).w(WIDTH).flex_none().items_center().gap(3).cursor_pointer()
     .on_click(action)
     .child(div().relative().size(NAV).flex().items_center().justify_center().rounded(10)
       .bg(on ? glass(t).selected : "#00000000").text_color(strong(t))
       .hover((s) => s.bg(on ? glass(t).selected : glass(t).hover))
-      .child(icon(iconName, 20))
+      .child(icon(`${iconName}-${on ? "fill" : "line"}`, 20))
       .when(badge > 0, (el) => el.child(div().absolute().right(-7).top(-6).child(mentionBadge(t, badge)))))
     .child(div().text_size(11).font_bold().text_color(strong(t)).child(label));
 }
@@ -80,11 +82,11 @@ export function renderRail(view, t) {
   return v_flex().id("rail").size_full().pt(4).pb(14).items_center()
     .child(workspaceTile(view, t))
     .child(v_flex().flex_none().pt(16).gap(16).items_center()
-      .child(navButton(t, "home", "house", "홈", current === "home", 0, go("home")))
-      .child(navButton(t, "dms", "messages", "DM", current === "dms", 0, go("dms")))
-      .child(navButton(t, "activity", "bell", "내 활동", current === "activity", attention, go("activity")))
-      .child(navButton(t, "files", "files", "파일", panelButtonOn("files"), 0, () => togglePanel("files")))
-      .child(navButton(t, "more", "more", "더 보기", false, 0, () => run("app.palette"))))
+      .child(navButton(t, "home", "ph-house-line", "홈", current === "home", 0, go("home")))
+      .child(navButton(t, "dms", "ph-chats-circle", "DM", current === "dms", 0, go("dms")))
+      .child(navButton(t, "activity", "ph-bell", "내 활동", current === "activity", attention, go("activity")))
+      .child(navButton(t, "files", "ph-files", "파일", panelButtonOn("files"), 0, () => togglePanel("files")))
+      .child(navButton(t, "more", "ri-more", "더 보기", false, 0, () => run("app.palette"))))
     .child(div().flex_1())
     .child(v_flex().flex_none().gap(14).items_center()
       .child(roundButton(t, "add-channel", "plus", "새 채널 (작업 폴더에서 에이전트 시작)", () => openOverlay(newChannelOverlay("space"))))

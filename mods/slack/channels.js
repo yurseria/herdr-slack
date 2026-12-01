@@ -47,7 +47,7 @@ function findBox(t, label) {
   return h_flex().id("find").mx(12).mb(6).h(28).flex_none().px(8).gap(8).items_center().rounded(6)
     .bg(glass(t).field).border_1().border_color(glass(t).line).cursor_pointer().hover((s) => s.bg(glass(t).selected))
     .on_click(openPicker)
-    .child(div().text_color(strong(t)).opacity(0.8).child(icon("search-text", 15)))
+    .child(div().text_color(strong(t)).opacity(0.8).child(icon("ri-menu-search-line", 15)))
     .child(div().flex_1().truncate().text_size(14).text_color(strong(t)).opacity(0.75).child(label));
 }
 
@@ -264,9 +264,9 @@ function homeList(view, t, space) {
     .child(v_flex().id("sidebar-list").flex_1().min_h(0).pb(16).overflow_y_scroll()
       .on_mouse_up("left", (_e, cx) => endDrag(cx, true))
       .on_hover((on, cx) => { if (!on) endDrag(cx, false); })
-      .child(quickLink(t, "unread", "inbox", "읽지 않은 항목", attention, (_e, cx) => { setShared(UNREAD_ONLY_KEY, true); go("activity")(_e, cx); }))
-      .child(quickLink(t, "dms", "message-square", "다이렉트 메시지", 0, go("dms")))
-      .child(quickLink(t, "directory", "book-user", "디렉터리", 0, openPicker))
+      .child(quickLink(t, "unread", "ph-notification-line", "읽지 않은 항목", attention, (_e, cx) => { setShared(UNREAD_ONLY_KEY, true); go("activity")(_e, cx); }))
+      .child(quickLink(t, "dms", "ph-chats-circle-line", "다이렉트 메시지", 0, go("dms")))
+      .child(quickLink(t, "directory", "ri-contacts-book-3-line", "디렉터리", 0, openPicker))
       .child(div().mx(16).my(10).h(1).flex_none().bg(glass(t).line))
       .children(order.map((id) => sectionBlock(view, t, id, byId.get(id).nodes)))
       .child(addRow(t, "add-channel", "채널 추가", () => openOverlay(NEW_MENU)))
@@ -363,7 +363,7 @@ function activityList(t) {
     .border_1().border_color(unreadOnly ? strong(t) : glass(t).line).bg(unreadOnly ? glass(t).selected : glass(t).field)
     .hover((s) => s.bg(glass(t).selected)).text_size(13).text_color(strong(t)).when(unreadOnly, (el) => el.font_bold())
     .on_click(() => setShared(UNREAD_ONLY_KEY, !unreadOnly))
-    .child(icon("inbox", 14)).child(div().child("읽지 않은 항목"))
+    .child(icon("ph-notification-line", 14)).child(div().child("읽지 않은 항목"))
     .when(unread > 0, (el) => el.child(mentionBadge(t, unread)));
   return v_flex().size_full()
     .child(header(t, "내 활동", null))
