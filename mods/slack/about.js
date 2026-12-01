@@ -3,9 +3,9 @@
 // 업데이트는 알림창과 같이 레일에 맡긴다(UPDATE_REQUEST_KEY): 이 창이 닫혀도 끝까지 간다.
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, setShared, run, exec, window } from "herdr";
+import { props, closeOverlay, openOverlay, setShared, run, exec, window } from "herdr";
 import { strong } from "./parts.js";
-import { localVersion, remoteVersion, newer, updateState, UPDATE_REQUEST_KEY, REPO } from "./update.js";
+import { localVersion, remoteVersion, newer, updateState, updateOverlay, UPDATE_REQUEST_KEY, REPO } from "./update.js";
 
 // 로고 자리: 레이아웃을 만들 때 그린 그림(layouts/slack.svg, 설정 화면의 레이아웃 미리보기). Slack 로고는 쓰지 않는다.
 const LOGO = "layouts/slack.svg";
@@ -58,6 +58,8 @@ export function renderAbout(view, t) {
       .when(!fresh && !running, (el) => el.child(button("about-check", "새 버전 확인", false, (_e, cx) => refresh(view, cx))))
       .child(button("about-close", "닫기", false, close)))
     .child(h_flex().pt(10).gap(14).items_center()
+      // 새 버전이 있으면 설치된 버전 이후 바뀐 점을 버전마다(업데이트 알림창으로).
+      .when(fresh, (el) => el.child(link("about-notes", "바뀐 점 보기", () => { close(); openOverlay(updateOverlay(a.current, a.latest)); })))
       .child(link("about-keys", "단축키 도움말", () => { close(); run("app.help"); }))
       .child(link("about-github", "GitHub", openRepo)));
 }

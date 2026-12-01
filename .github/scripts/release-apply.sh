@@ -1,5 +1,7 @@
 #!/bin/sh
 # Writes the new version into mods/slack/version.json and the GitHub Release body.
+# version.json keeps every release in `history` (newest first, at most 30) so an install several
+# versions behind can show what changed in each; `version`/`date`/`notes` stay the latest (older installs read those).
 #   usage: release-apply.sh <version> <out dir>
 # Notes come from <out>/notes.json (a JSON array of strings written by Copilot CLI).
 # If that file is missing or malformed, the feat/fix/perf subjects (or all subjects) are used.
@@ -22,7 +24,9 @@ fi
 
 date=$(TZ=Asia/Seoul date +%F)
 jq --arg v "$VERSION" --arg d "$date" --argjson n "$notes" \
-  '.version = $v | .date = $d | .notes = $n' "$VERSION_FILE" > "$OUT/version.json"
+  '.version = $v | .date = $d | .notes = $n
+   | .history = ([{version: $v, date: $d, notes: $n}] + ((.history // []) | map(select(.version != $v))))[:30]' \
+  "$VERSION_FILE" > "$OUT/version.json"
 mv "$OUT/version.json" "$VERSION_FILE"
 
 {

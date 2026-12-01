@@ -24,7 +24,7 @@ gradient from the top-left corner, `#9C0000` to `#070C52`.
     (`layouts/slack.svg`, 160×100, radius 10; never Slack's logo), "Herdr Slack", 버전 x.y.z · date,
     and the result of a fresh check (최신 버전이에요 / 새 버전 x.y.z이 나왔어요 / 확인하지 못했어요).
     지금 업데이트 (when newer; handed to the rail like the update dialog) or 새 버전 확인, 닫기, then
-    단축키 도움말 (`app.help`) and GitHub links.
+    바뀐 점 보기 (when newer: the update dialog), 단축키 도움말 (`app.help`) and GitHub links.
 - **Rail** (72px, transparent)
   - The workspace tile at the top: a 40px rounded square (radius 10) with the workspace picture, or
     its initials on `#e8a723`.
@@ -161,7 +161,9 @@ starts again from the left. It moves only while the agent works and the chat is 
 **Updates**
 - 5s after Herdr starts, the rail reads `mods/slack/version.json` on the `release` branch (`curl`, 5s limit, at most
   once a day) and compares it with the installed one. A newer version opens a dialog: current → new
-  version, its notes, and 이 버전 건너뛰기 · 나중에 · 지금 업데이트.
+  version, what changed, and 이 버전 건너뛰기 · 나중에 · 지금 업데이트. What changed lists every release
+  newer than the installed one from `version.json`'s `history` (newest first, a `1.2.0 · date` head
+  per release when there are several; 12 rows, then it scrolls). Without `history`, the latest `notes`.
 - 지금 업데이트 copies `mods/slack/update.sh` to `data/slack/update/` and runs it detached, since Herdr
   reloads a mod as soon as its files change. It downloads the `release` archive, backs up the mods it
   replaces and the themes to `data/slack/backup/<time>/` (last 3 kept), copies `mods/*`, `themes/*.json`
@@ -297,7 +299,7 @@ starts again from the left. It moves only while the agent works and the chat is 
   - `sections.js` (custom sections; section order in shared `slack.sectionOrder`), `sectionmenu.js`,
     `workspace.js`, `profilemenu.js`, `spaceimage.js`.
   - `about.js` (the ? dialog), `update.js` (check, dialog, start and result), `update.sh` (download, backup, copy, restore),
-    `version.json` (`version`, `date`, `notes`).
+    `version.json` (`version`, `date`, `notes`, and `history`: every release newest first, at most 30).
   - `.github/workflows/release.yml` with `.github/scripts/`: versioning and notes on push to `release`.
   - `activity.js`: 내 활동. The rail records when each agent's `seq` rises (shared
     `slack.activityAt`); sessions with no time yet take the tab's `changed_at`, else the last row time
@@ -456,7 +458,8 @@ starts again from the left. It moves only while the agent works and the chat is 
   check `herdr-app status` overlays before taking focus back.
 - Publishing a new version: `git push origin main:release`. The Release workflow picks the version
   from the Conventional Commits since the last `v*` tag, has Copilot CLI write the Korean `notes`
-  (secret `COPILOT_GITHUB_TOKEN`; commit subjects without it), tags and merges back into `main`.
+  (secret `COPILOT_GITHUB_TOKEN`; commit subjects without it), prepends the release to `history`,
+  tags and merges back into `main`.
   Installs compare `version.json` on `release`. Changes to `layouts/slack.json` don't reach installs.
 - There is no `setTimeout` in a mod; use `cx.timer.after`.
 - Tested on macOS at 2× only.

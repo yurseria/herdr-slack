@@ -2,6 +2,8 @@
 //   확인   Herdr 가 켜지고 5초 뒤 레일이 GitHub release 브랜치의 mods/slack/version.json 을 읽어 설치된 version.json 과 견준다.
 //          하루에 한 번까지만 묻는다. 프로필 메뉴의 '새 버전 확인'은 언제든 묻고, 거기서 자동 확인을 끌 수 있다.
 //   알림창 update-dialog: 지금 버전 → 새 버전, 바뀐 점, [이 버전 건너뛰기] [나중에] [지금 업데이트]
+//          바뀐 점은 version.json 의 history 에서 설치된 버전보다 새 버전마다 묶어 보인다(1.0 → 1.3 이면 1.3 · 1.2 · 1.1).
+//          history 가 없으면(예전 version.json) 최신 버전의 notes 만.
 //   업데이트 update.sh 를 data/slack/update 로 복사해 모드와 따로 실행한다(모드 파일이 바뀌면 Herdr 가
 //          모드를 다시 불러와 기다리던 일이 끊기므로). 끝나면 result.json 을 레일이 읽어 알림을 띄운다.
 // 팝업은 닫히면 하던 일이 끊기므로 확인·업데이트는 늘 살아 있는 레일이 맡는다(UPDATE_REQUEST_KEY).
@@ -53,9 +55,20 @@ export async function remoteVersion() {
   return v;
 }
 
-const dialogHeight = (notes) => 250 + Math.min(notes.length, 8) * 26;
-export const updateOverlay = (current, latest) => ({ mod: "slack", kind: "dialog", width: 460, height: dialogHeight(latest.notes ?? []),
-  props: { view: "update-dialog", current: current.version, latest: latest.version, date: latest.date ?? null, notes: (latest.notes ?? []).slice(0, 8) } });
+const MAX_ROWS = 12; // 바뀐 점 칸이 이보다 많으면 스크롤한다
+// 설치된 버전보다 새 릴리스들(최신 먼저, 10개까지).
+function releasesSince(current, latest) {
+  const all = Array.isArray(latest.history) && latest.history.length ? latest.history : [latest];
+  const list = all.filter((r) => r?.version && newer(r.version, current.version)).slice(0, 10)
+    .map((r) => ({ version: r.version, date: r.date ?? null, notes: (r.notes ?? []).slice(0, 8) }));
+  return list.length ? list : [{ version: latest.version, date: latest.date ?? null, notes: (latest.notes ?? []).slice(0, 8) }];
+}
+const dialogHeight = (rels) => 250 + Math.min(rels.reduce((n, r) => n + r.notes.length + (rels.length > 1 ? 1 : 0), 0), MAX_ROWS) * 26;
+export function updateOverlay(current, latest) {
+  const releases = releasesSince(current, latest);
+  return { mod: "slack", kind: "dialog", width: 460, height: dialogHeight(releases),
+    props: { view: "update-dialog", current: current.version, latest: latest.version, date: latest.date ?? null, releases } };
+}
 
 // manual: 프로필 메뉴에서 직접 물었을 때. 하루 제한·자동 확인 끔·건너뛴 버전을 무시하고, 결과를 알림으로도 알린다.
 export async function checkUpdate(manual = false) {
@@ -132,15 +145,22 @@ export function renderUpdateDialog(_view, t) {
     .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
     .text_color(primary ? t.solid_foreground : t.foreground).text_size(13).font_bold().cursor_pointer()
     .hover((s) => s.opacity(0.88)).on_click(action).child(text);
-  const notes = p.notes ?? [];
+  const releases = p.releases ?? [{ version: p.latest, date: p.date, notes: p.notes ?? [] }];
+  const multi = releases.length > 1;
+  const note = (id, n) => h_flex().id(id).gap(8).items_start().text_size(13).text_color(t.foreground)
+    .child(div().flex_none().text_color(t.dim).child("•")).child(div().flex_1().min_w(0).child(n));
   return v_flex().id("update-dialog").size_full().p(20).gap(10).bg(t.popover)
     .on_key_down((e, cx) => { if (e.key === "escape") { close(); cx.stop_propagation(); } })
     .child(div().text_size(17).font_bold().text_color(strong(t)).child("Slack 레이아웃 새 버전이 나왔어요"))
     .child(div().text_size(13).text_color(t.muted).child(`지금 ${p.current ?? "?"} → 새 버전 ${p.latest ?? "?"}${p.date ? ` (${p.date})` : ""}`))
-    .child(v_flex().flex_none().gap(6).pt(4)
-      .children(notes.map((n, i) => h_flex().id(`note-${i}`).gap(8).items_start().text_size(13).text_color(t.foreground)
-        .child(div().flex_none().text_color(t.dim).child("•")).child(div().flex_1().min_w(0).child(n)))))
-    .child(div().flex_1())
+    // 버전이 여럿이면 버전마다 머리(1.3.0 · 날짜)를 달아 최신 먼저.
+    .child(v_flex().id("update-notes").flex_1().min_h(0).overflow_y_scroll().gap(6).pt(4)
+      .children(releases.flatMap((r, ri) => [
+        ...(multi ? [h_flex().id(`rel-${ri}`).gap(8).items_center().when(ri > 0, (el) => el.pt(6))
+          .child(div().text_size(13).font_bold().text_color(strong(t)).child(r.version))
+          .child(div().text_size(12).text_color(t.dim).child(r.date ?? ""))] : []),
+        ...r.notes.map((n, i) => note(`note-${ri}-${i}`, n)),
+      ])))
     .child(div().text_size(12).text_color(t.dim).child("레이아웃 배치와 테마 설정은 그대로 두고, 모드 파일만 바꿔요. 바꾸기 전 파일은 백업해요."))
     .child(h_flex().pt(4).gap(8).items_center()
       .child(div().id("update-skip").text_size(13).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(strong(t)))
