@@ -137,6 +137,19 @@ starts again from the left. It moves only while the agent works and the chat is 
   - Checkboxes: 창 그라데이션, and 더 어두운 사이드바 (light mode, themes with brightness 4–6 only).
   - A click applies at once; typing a color redraws the background 0.5s after the last key.
 
+**Updates**
+- 5s after Herdr starts, the rail reads `mods/slack/version.json` on GitHub (`curl`, 5s limit, at most
+  once a day) and compares it with the installed one. A newer version opens a dialog: current → new
+  version, its notes, and 이 버전 건너뛰기 · 나중에 · 지금 업데이트.
+- 지금 업데이트 copies `mods/slack/update.sh` to `data/slack/update/` and runs it detached, since Herdr
+  reloads a mod as soon as its files change. It downloads the `main` archive, backs up the mods it
+  replaces and the themes to `data/slack/backup/<time>/` (last 3 kept), copies `mods/*`, `themes/*.json`
+  and `layouts/slack.svg`, and restores the backup if a copy fails. `layouts/slack.json` is left alone
+  (it holds your open panes and the theme background). The rail reads `result.json` and posts a
+  notification; the log is `data/slack/update/update.log`.
+- Right-click your avatar: 새 버전 확인 asks now (ignoring the daily limit and a skipped version), and
+  시작할 때 새 버전 확인 끄기/켜기 turns the startup check off or on. State lives in shared `slack.update`.
+
 **Conversation**
 - Entering an agent tab opens the conversation (waiting up to 20s for a new agent to start). 터미널
   shows the terminal; the choice is kept per tab. Middle-click a tab to close it.
@@ -257,6 +270,8 @@ starts again from the left. It moves only while the agent works and the chat is 
     otherwise.
   - `sections.js` (custom sections; section order in shared `slack.sectionOrder`), `sectionmenu.js`,
     `workspace.js`, `profilemenu.js`, `spaceimage.js`.
+  - `update.js` (check, dialog, start and result), `update.sh` (download, backup, copy, restore),
+    `version.json` (`version`, `date`, `notes`).
   - `activity.js`: 내 활동. The rail records when each agent's `seq` rises (shared
     `slack.activityAt`); sessions with no time yet take the tab's `changed_at`, else the last row time
     the Flockbook sidecar reads from their log. Filter in shared `slack.activityUnread`. The last
@@ -319,7 +334,9 @@ starts again from the left. It moves only while the agent works and the chat is 
     `data/slack/` (pictures) and `data/slack-chat/` (sidecar cache).
   - 새 worktree 생성 runs `git worktree add` in the chosen repository; a git link runs `git clone`.
   - Resuming types `claude … --resume <id>` / `codex resume <id>` into a recreated, idle shell.
-  - No network access, apart from what Chat Plus does for Claude and Codex.
+  - Network: the update check reads `raw.githubusercontent.com/yurseria/herdr-slack` once a day (off
+    from the avatar menu), and 지금 업데이트 downloads from `codeload.github.com`. Apart from that, only
+    what Chat Plus does for Claude and Codex.
 - **Light and dark** follow Slack's rules (`themeColors(theme, mode)` in `theme.js`). There are three
   modes: dark, light, and light with the darker sidebar (only when brightness > 3).
   - The window gradient takes the primary and highlight1 palettes at a shade picked by mode and
@@ -399,6 +416,9 @@ starts again from the left. It moves only while the agent works and the chat is 
   of git.
 - The composer's blur handler runs for every focus change; count only losses within 60s of typing, and
   check `herdr-app status` overlays before taking focus back.
+- Publishing a new version: raise `version` in `mods/slack/version.json` and write its `notes`;
+  installs compare that file on `main`. Changes to `layouts/slack.json` don't reach installs.
+- There is no `setTimeout` in a mod; use `cx.timer.after`.
 - Tested on macOS at 2× only.
 
 ## Done when
@@ -427,5 +447,7 @@ starts again from the left. It moves only while the agent works and the chat is 
 - Dragging a repository section above your own sections keeps that order after a restart.
 - 내 활동 shows yesterday's sessions under 어제 with their times; 읽지 않은 항목 leaves only red-dot
   sessions.
+- With `mods/slack/version.json` set to an older version, restarting Herdr shows the update dialog;
+  지금 업데이트 brings back the newer files and posts "Slack 레이아웃을 … (으)로 업데이트했어요".
 - 새 채널 with a name and 새 worktree 생성 ticked creates the worktree and a channel named after its
   branch.

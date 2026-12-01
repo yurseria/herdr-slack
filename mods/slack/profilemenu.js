@@ -1,11 +1,12 @@
 // 내 프로필(레일 맨 아래 아바타) 오른쪽 클릭 팝업과 이름 입력 팝업.
-//   profile-menu  이름 바꾸기 · 원래 이름으로 · 사진 바꾸기 · 사진 지우기
+//   profile-menu  이름 바꾸기 · 원래 이름으로 · 사진 바꾸기 · 사진 지우기 · 새 버전 확인 · 시작할 때 확인 켜기/끄기
 //   profile-name  이름 입력(Enter 저장, Esc 취소)
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { props, home, openOverlay, closeOverlay, setShared } from "herdr";
 import { profile, setProfile } from "./spaceimage.js";
 import { SPACE_IMAGE_REQUEST_KEY } from "./parts.js";
+import { UPDATE_REQUEST_KEY, autoCheck, setAutoCheck } from "./update.js";
 
 const ITEM = 32;
 const GAP = 2;
@@ -21,12 +22,15 @@ function items() {
     p.name && { id: "unname", label: "원래 이름으로 되돌리기", run: () => setProfile({ name: null }) },
     { id: "pick", label: "프로필 사진 바꾸기…", ask: "profile-pick" },
     p.image && { id: "clear", label: "프로필 사진 지우기", ask: "profile-clear", danger: true },
+    // 확인은 팝업이 닫히면 끊기므로 레일에 맡긴다(update.js).
+    { id: "update-check", label: "새 버전 확인", run: () => setShared(UPDATE_REQUEST_KEY, { action: "check", at: Date.now() }) },
+    { id: "update-auto", label: autoCheck() ? "시작할 때 새 버전 확인 끄기" : "시작할 때 새 버전 확인 켜기", run: () => setAutoCheck(!autoCheck()) },
   ].filter(Boolean);
 }
 
 export function profileMenuOverlay() {
   const n = items().length;
-  return { mod: "slack", kind: "popup", width: 200, height: PAD * 2 + n * ITEM + (n - 1) * GAP, props: { view: "profile-menu" } };
+  return { mod: "slack", kind: "popup", width: 240, height: PAD * 2 + n * ITEM + (n - 1) * GAP, props: { view: "profile-menu" } };
 }
 
 export function renderProfileMenu(_view, t) {

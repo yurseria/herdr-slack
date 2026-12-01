@@ -20,6 +20,9 @@ mkdir -p ~/.config/herdr-app/themes && cp themes/*.json ~/.config/herdr-app/them
 herdr-app do layout.switch '{"name":"slack"}'
 ```
 
+Once installed, Herdr tells you when a newer version is out (checked at start, once a day) and
+updates it from the dialog. Right-click your avatar to check now or turn the check off.
+
 Needs `python3`, `git` and Claude Code or Codex. Built and tested on macOS.
 See [RECIPE.md](RECIPE.md) for everything it does and how it is built.
 

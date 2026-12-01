@@ -38,6 +38,7 @@ import { loadTilePrefixes } from "./repos.js";
 import { handleImageRequest } from "./spaceimage.js";
 import { trackActivity, fillFromLogs } from "./activity.js";
 import { renderPanelTabs, renderPreviewBar, syncPanel } from "./panel.js";
+import { checkUpdate, handleUpdate, renderUpdateDialog, START_DELAY_MS } from "./update.js";
 
 // 창 바탕(테마 색) 위에 그리는 부분: 바탕이 어두우면 글자를 흰색 계열로 쓴다(navTheme).
 const NAV_VIEWS = new Set(["topbar", "rail", "channels"]);
@@ -47,7 +48,7 @@ const CHECK_SIZES = { topbar: [600, 40], rail: [70, 600], channels: [260, 600], 
 const CHECK_VIEWS = { ...VIEWS, dms: (view, t) => renderChannels(view, t, "dms"), activity: (view, t) => renderChannels(view, t, "activity") };
 // 오버레이로만 여는 부분(점검 화면에는 그리지 않는다).
 const POPUPS = { "space-menu": renderSpaceMenu, "profile-menu": renderProfileMenu, "profile-name": renderProfileName,
-  "channel-menu": renderChannelMenu, "section-menu": renderSectionMenu, "name-dialog": renderNameDialog, "new-channel": renderNewChannel, "workspace-menu": renderWorkspaceMenu, "theme": renderThemePanel, "preview-bar": renderPreviewBar };
+  "channel-menu": renderChannelMenu, "section-menu": renderSectionMenu, "name-dialog": renderNameDialog, "new-channel": renderNewChannel, "workspace-menu": renderWorkspaceMenu, "theme": renderThemePanel, "preview-bar": renderPreviewBar, "update-dialog": renderUpdateDialog };
 const SYNC_MS = 300;
 
 async function exists(path) {
@@ -79,6 +80,9 @@ export default class Slack extends View {
         cx.notify();
       });
       cx.timer.every(SYNC_MS, (cx) => handleImageRequest(this, cx));
+      // 새 버전: 켜고 잠시 뒤 확인하고(하루 한 번), 프로필 메뉴의 확인·알림창의 업데이트 요청을 처리한다(update.js).
+      cx.timer.after(START_DELAY_MS, (cx) => cx.spawn(async () => { await checkUpdate(false); }));
+      cx.timer.every(1000, (cx) => handleUpdate(this, cx));
       // '내 활동'의 시각: 에이전트가 바뀐 때를 적어 둔다.
       trackActivity();
       cx.timer.every(2000, (cx) => { trackActivity(); cx.spawn(async () => { await fillFromLogs(); }); });
