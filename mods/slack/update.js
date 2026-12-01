@@ -11,7 +11,7 @@ import { appHome, exec, props, shared, setShared, openOverlay, closeOverlay, not
 import * as fs from "fs/promises";
 import { strong } from "./parts.js";
 
-const REPO = "yurseria/herdr-slack";
+export const REPO = "yurseria/herdr-slack";
 const SOURCE = {
   version: `https://raw.githubusercontent.com/${REPO}/release/mods/slack/version.json`,
   archive: `https://codeload.github.com/${REPO}/tar.gz/refs/heads/release`,
@@ -30,7 +30,7 @@ const setState = (patch) => setShared(STATE_KEY, { ...updateState(), ...patch })
 export const autoCheck = () => updateState().auto !== false;
 export const setAutoCheck = (on) => setState({ auto: on });
 
-function newer(a, b) {
+export function newer(a, b) {
   const pa = String(a ?? "").split(".").map(Number);
   const pb = String(b ?? "").split(".").map(Number);
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
@@ -41,11 +41,11 @@ function newer(a, b) {
   return false;
 }
 
-async function localVersion() {
+export async function localVersion() {
   try { return JSON.parse(await fs.readFile(`${appHome()}/mods/slack/version.json`, "utf8")); } catch { return { version: "0.0.0" }; }
 }
 
-async function remoteVersion() {
+export async function remoteVersion() {
   const r = await exec("curl", ["-fsSL", "--max-time", "5", source().version], { timeout: 8000 });
   if (r.code !== 0) throw new Error((r.stderr || `curl ${r.code}`).trim());
   const v = JSON.parse(r.stdout);

@@ -20,7 +20,11 @@ gradient from the top-left corner, `#9C0000` to `#070C52`.
   - A sidebar toggle, then ← → (previous and next tab) and a clock (recent items).
   - A wide search field reading "무엇을 찾고 있는지 설명해 주세요" (max 820px, 30px high,
     white at 12% on the gradient).
-  - A ? (help) button on the right.
+  - A ? button on the right opens Herdr Slack 정보 (380×370 dialog): the layout's own picture
+    (`layouts/slack.svg`, 160×100, radius 10; never Slack's logo), "Herdr Slack", 버전 x.y.z · date,
+    and the result of a fresh check (최신 버전이에요 / 새 버전 x.y.z이 나왔어요 / 확인하지 못했어요).
+    지금 업데이트 (when newer; handed to the rail like the update dialog) or 새 버전 확인, 닫기, then
+    단축키 도움말 (`app.help`) and GitHub links.
 - **Rail** (72px, transparent)
   - The workspace tile at the top: a 40px rounded square (radius 10) with the workspace picture, or
     its initials on `#e8a723`.
@@ -292,7 +296,7 @@ starts again from the left. It moves only while the agent works and the chat is 
     otherwise.
   - `sections.js` (custom sections; section order in shared `slack.sectionOrder`), `sectionmenu.js`,
     `workspace.js`, `profilemenu.js`, `spaceimage.js`.
-  - `update.js` (check, dialog, start and result), `update.sh` (download, backup, copy, restore),
+  - `about.js` (the ? dialog), `update.js` (check, dialog, start and result), `update.sh` (download, backup, copy, restore),
     `version.json` (`version`, `date`, `notes`).
   - `.github/workflows/release.yml` with `.github/scripts/`: versioning and notes on push to `release`.
   - `activity.js`: 내 활동. The rail records when each agent's `seq` rises (shared

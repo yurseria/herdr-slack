@@ -1,8 +1,9 @@
-// 맨 위 띠(44px, 그라데이션 위 투명): 창 버튼 자리 · 사이드바 접기, 가운데 ← → 와 넓은 검색창, 오른쪽 도움말.
+// 맨 위 띠(44px, 그라데이션 위 투명): 창 버튼 자리 · 사이드바 접기, 가운데 ← → 와 넓은 검색창, 오른쪽 ?(정보 · 업데이트, about.js).
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, window, shared, setShared } from "herdr";
+import { run, window, shared, setShared, openOverlay } from "herdr";
 import { icon, keepPress, glass, strong } from "./parts.js";
+import { aboutOverlay } from "./about.js";
 
 // macOS 창 버튼(layouts/slack.json 의 traffic_lights)이 앉는 왼쪽 자리.
 const LIGHTS_MACOS = 84;
@@ -34,5 +35,5 @@ export function renderTopbar(_view, t) {
       .child(div().flex_1().min_w(0).truncate().text_size(14).text_color(strong(t)).opacity(0.75)
         .child("무엇을 찾고 있는지 설명해 주세요"))))
     .child(div().flex_1().min_w(8))
-    .child(button(t, "help", "help", "단축키 도움말", () => run("app.help"), 19));
+    .child(button(t, "help", "help", "Herdr Slack 정보 · 업데이트", () => openOverlay(aboutOverlay()), 19));
 }

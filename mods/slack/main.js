@@ -40,6 +40,7 @@ import { trackActivity, fillFromLogs } from "./activity.js";
 import { renderPanelTabs, renderPreviewBar, syncPanel } from "./panel.js";
 import { checkUpdate, handleUpdate, renderUpdateDialog, START_DELAY_MS } from "./update.js";
 import { renderSavedPane, renderSavedPage, syncSavedMain } from "./saved.js";
+import { renderAbout, initAbout } from "./about.js";
 
 // 창 바탕(테마 색) 위에 그리는 부분: 바탕이 어두우면 글자를 흰색 계열로 쓴다(navTheme).
 const NAV_VIEWS = new Set(["topbar", "rail", "channels"]);
@@ -49,7 +50,7 @@ const CHECK_SIZES = { topbar: [600, 40], rail: [70, 600], channels: [260, 600], 
 const CHECK_VIEWS = { ...VIEWS, dms: (view, t) => renderChannels(view, t, "dms"), activity: (view, t) => renderChannels(view, t, "activity") };
 // 오버레이로만 여는 부분(점검 화면에는 그리지 않는다).
 const POPUPS = { "space-menu": renderSpaceMenu, "profile-menu": renderProfileMenu, "profile-name": renderProfileName,
-  "channel-menu": renderChannelMenu, "section-menu": renderSectionMenu, "name-dialog": renderNameDialog, "new-channel": renderNewChannel, "workspace-menu": renderWorkspaceMenu, "theme": renderThemePanel, "preview-bar": renderPreviewBar, "update-dialog": renderUpdateDialog };
+  "channel-menu": renderChannelMenu, "section-menu": renderSectionMenu, "name-dialog": renderNameDialog, "new-channel": renderNewChannel, "workspace-menu": renderWorkspaceMenu, "theme": renderThemePanel, "preview-bar": renderPreviewBar, "update-dialog": renderUpdateDialog, about: renderAbout };
 const SYNC_MS = 300;
 
 async function exists(path) {
@@ -75,6 +76,7 @@ export default class Slack extends View {
     if (this.view === "name-dialog") initNameDialog(this);
     if (this.view === "new-channel") initNewChannel(this, cx);
     if (this.view === "theme") initThemePanel(this, cx);
+    if (this.view === "about") initAbout(this, cx);
     if (this.view === "rail") {
       cx.spawn(async (cx) => {
         this.hasProjectOpen = await exists(`${appHome()}/mods/project-open/main.js`);
