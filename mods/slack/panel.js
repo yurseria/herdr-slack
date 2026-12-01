@@ -4,8 +4,8 @@
 //   파일      slack-files 모드(파일 트리, 바뀐 파일만 보기)
 //   터미널    채널(스페이스)마다 셸 하나. hc run 으로 탭 없이 띄우고 panel-term-<채널> 블록에 보인다.
 //   저장됨    저장한 메시지 하나(panel-saved 블록, saved.js). 사이드바 '저장됨'에서 고르면 연다. 탭 줄은 숨긴다.
-// 터미널 탭에서는 패널을 TERM_PX 로, 미리보기로 들어가면 PREVIEW_PX 로 넓히고(더 좁을 때만),
-// 파일 트리나 저장됨으로 가면 넓히기 전 폭으로 돌린다.
+// 터미널 탭에서는 패널을 TERM_PX 로 넓힌다. 미리보기는 파일 트리(slack-files)가 파일을 열 때 넓힌다.
+// 파일 트리나 저장됨으로 가면 넓히기 전 폭(WIDTH_KEY)으로 돌린다.
 // 채팅의 스레드 칸과는 한 번에 하나만 보인다(스레드 쪽은 slack-chat 이 맡는다).
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -22,7 +22,6 @@ const FILES = "files";
 const TERM_PREFIX = "panel-term-";
 const SAVED = "panel-saved";
 const TERM_PX = 560;
-const PREVIEW_PX = 760;                // 미리보기는 파일 트리보다 넓게(트리에서 파일을 누르면 넓어진다)
 const TERM_FONT = 12;
 const TERM_BORDER = { width: 1, color: "border" };                  // 패널 터미널만 작은 글자(다른 터미널은 Herdr 기본 14)
 const WIDTH_KEY = "slack.panelW";      // 터미널 탭으로 넓히기 전 폭(넓혀 있는 동안만 값이 있다)
@@ -127,13 +126,6 @@ export async function selectPanelTab(tab) {
   await refocusPane();
 }
 
-// 미리보기로 들어올 때 한 번: 패널이 PREVIEW_PX 보다 좁으면 넓히기 전 폭을 적어 두고 넓힌다.
-async function widenForPreview() {
-  const st = panelState();
-  if (!st.shown || st.tab !== "preview" || (st.width ?? 0) >= PREVIEW_PX) return;
-  if (shared(WIDTH_KEY) == null && st.width) setShared(WIDTH_KEY, st.width);
-  await herdr("layout.resize", { id: PANEL, px: PREVIEW_PX });
-}
 
 export const hidePanel = () => herdr("layout.hide", { id: PANEL });
 
@@ -185,13 +177,7 @@ export function syncPanel(view, cx) {
   let work = null;
   const tabs = findNode(layout(), TABS);
   const bare = st.tab === "terminal" || st.tab === "saved"; // 탭 줄 없이 보이는 칸
-  // 미리보기로 막 들어왔으면 넓힌다(들어올 때 한 번만: 그 뒤 손으로 줄인 폭은 그대로 둔다).
-  const now = st.shown ? st.tab : null;
-  if (now === "preview" && view.panelSeen !== "preview") view.widenPreview = true;
-  if (now !== "preview") view.widenPreview = false;
-  view.panelSeen = now;
   if (tabs && Boolean(tabs.hidden) !== bare) work = () => withLayout(() => herdr(bare ? "layout.hide" : "layout.show", { id: TABS }));
-  else if (view.widenPreview) { view.widenPreview = false; work = () => withLayout(widenForPreview); }
   else if (st.tab !== "terminal" && st.tab !== "preview" && shared(WIDTH_KEY) != null) work = () => withLayout(restoreWidth);
   else if (st.shown && st.tab === "terminal") {
     const space = activeSpace();

@@ -2,6 +2,8 @@
 // 기본 files 모드를 바탕으로, 파일을 누르면 패널의 미리보기 탭(chat-preview)에서 연다.
 // "바뀐 파일만" 을 켜면 git 으로 바뀐 파일만 한 줄씩 모아 보인다.
 // 줄을 오른쪽 클릭하면 메뉴(props.view === "menu" 인 팝업): Finder에서 보기.
+// 파일을 열 때 패널이 좁으면 미리보기 폭으로 넓힌다(바이너리는 조금만). 넓히기 전 폭은 shared slack.panelW 에
+// 적어 두고, 미리보기의 ← 와 Slack 레이아웃의 패널 동기화가 되돌린다.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, panes, focused, exec, watchFolder, theme, window, layout, shared, setShared, run, props, openOverlay, closeOverlay, notify } from "herdr";
@@ -86,6 +88,28 @@ async function directory(path, on) {
 
 // 오른쪽 클릭 메뉴. 다른 컴퓨터의 폴더는 이 Mac 의 Finder 로 열 수 없어 빠진다.
 const MENU_ITEM = 30;
+const PREVIEW_PX = 760;
+const BINARY_PX = 480;
+const WIDTH_KEY = "slack.panelW";
+const BINARY = /\.(zip|gz|tgz|bz2|xz|7z|rar|tar|dmg|pkg|iso|exe|dll|so|dylib|bin|o|a|class|jar|war|wasm|pyc|woff2?|ttf|otf|eot|mp3|mp4|m4a|mov|avi|mkv|wav|flac|ogg|webm|pdf|psd|ai|sketch|fig|sqlite3?|db|xlsx?|docx?|pptx?|hwpx?|keynote|numbers|pages)$/i;
+
+function findNode(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = findNode(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+// 미리보기를 고르기 바로 전에 같은 틱에서 폭을 바꾼다(고른 뒤에 넓히면 한 번 그려진 뒤 커져서 끊겨 보인다).
+function widenFor(file) {
+  const want = BINARY.test(file) ? BINARY_PX : PREVIEW_PX;
+  const width = findNode(layout(), "panel")?.size?.px ?? 0;
+  if (width >= want) return;
+  if (shared(WIDTH_KEY) == null && width) setShared(WIDTH_KEY, width);
+  run("layout.resize", { id: "panel", px: want });
+}
 function openMenu(abs, on) {
   openOverlay({ mod: "slack-files", kind: "popup", width: 200, height: 12 + MENU_ITEM, props: { view: "menu", path: abs, on } });
 }
@@ -274,6 +298,7 @@ export default class Files extends View {
       mode: /\.(md|markdown|mdown)$/i.test(file) ? "preview" : "source", collapseOthers: false, revision: Date.now(), from: "files" } });
     cx.spawn(async () => {
       if (!focused()?.pane) run("pane.focus", { pane: pane.pane });
+      widenFor(file);
       run("layout.select", { stack: "panel-body", child: "chat-preview" });
     });
     cx.notify();

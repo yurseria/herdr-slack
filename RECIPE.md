@@ -180,8 +180,9 @@ starts again from the left. It moves only while the agent works and the chat is 
   - 파일: click a file to open it in 미리보기 (markdown rendered, others as source, JSON indented by 2);
     a ← before the file name goes back to the tree. "바뀐 파일만" shows only files `git status`
     reports. Right-click a row for Finder에서 보기 (`open -R`; not for another machine's folder).
-  - Entering 미리보기 widens the panel to 760px if it is narrower (once per entry, so a narrower drag
-    stays); going back to 파일 or 저장됨 returns it to the earlier width.
+  - Opening a file from the tree widens the panel to 760px (480px for binary files such as archives,
+    fonts, media and office documents) if it is narrower, in the same tick as switching to 미리보기 so
+    it doesn't draw at the old width first. ← (or 저장됨) returns it to the earlier width.
   - 미리보기 shows its mode buttons only when there are two (Diff/File, Preview/Source).
   - 미리보기's maximize opens the preview in a large window.
   - 터미널 starts a shell per channel (`hc run --bg --keep --no-parent`, label `slack.panel=<space>`,

@@ -164,7 +164,8 @@ export default class Preview extends View {
     // Opened from the Slack layout's file tree (slack-files): a back arrow returns to the tree.
     .when(request?.from==="files",el=>el.child(div().id("preview-back").flex_none().size(24).flex().items_center().justify_center().rounded(6)
      .cursor_pointer().text_size(15).text_color(t.muted).tooltip("파일 트리로 돌아가기").hover(style=>style.bg(t.hover).text_color(t.foreground))
-     .on_click(()=>run("layout.select",{stack:"panel-body",child:"files"})).child("←")))
+     // Back to the tree at the width it had before the preview widened it (slack-files keeps it in slack.panelW).
+     .on_click(()=>{const w=shared("slack.panelW");if(w!=null){setShared("slack.panelW",null);run("layout.resize",{id:"panel",px:w});}run("layout.select",{stack:"panel-body",child:"files"});}).child("←")))
     .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().child(request?.file.split(/[\\/]/).at(-1)??"File preview"))
     .when(Boolean(request),el=>el.child(button("preview-refresh","Refresh",()=>this.update(key,{revision:Date.now()}))))
     .child(button("preview-close","×",()=>run("layout.hide",{id:"panel"}))))
