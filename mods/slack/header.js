@@ -122,6 +122,6 @@ export function renderHeader(view, t) {
           .child(div().h(2))))
       // 오른쪽 패널 버튼은 탭이 많아져도 밀리지 않게 탭 줄 오른쪽 끝에 둔다.
       .child(h_flex().flex_none().h_full().gap(18).items_end()
-        .child(channelTab(t, "tab-files", "files", "파일 및 링크", panelButtonOn("files", panel), () => togglePanel("files")))
+        .child(channelTab(t, "tab-files", panelButtonOn("files", panel) ? "ph-files-fill" : "ph-files-line", "파일 및 링크", panelButtonOn("files", panel), () => togglePanel("files")))
         .child(channelTab(t, "tab-terminal", "terminal", "터미널", panelButtonOn("terminal", panel), () => togglePanel("terminal")))));
 }

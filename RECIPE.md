@@ -312,7 +312,7 @@ starts again from the left. It moves only while the agent works and the chat is 
     pictures. `preview.png` was taken this way.
   - Lucide icons as svg; the rail and the sidebar's quick links use Phosphor (`ph-*.svg`, bold as
     `-line` and fill, MIT; 홈 house-line, DM chats-circle, 내 활동 bell, 파일 files, 읽지 않은 항목
-    notification) and Remix Icon for 더 보기, 대화 찾기 and 디렉터리 (`ri-*.svg`, Apache 2.0). The
+    notification; also 파일 및 링크 in the tab row, filled while open) and Remix Icon for 더 보기, 대화 찾기 and 디렉터리 (`ri-*.svg`, Apache 2.0). The
     rail's selected item shows the filled form. Lato fonts in `fonts/` (SIL OFL).
 - `mods/slack-chat`: the conversation, from Herdr Chat Plus (MIT, see its `LICENSE` and `NOTICE.md`).
   The Slack parts: `look.js` (message rows, date pills, typing line, glow), `threads.js`,
