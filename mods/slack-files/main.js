@@ -1,9 +1,10 @@
 // Slack 레이아웃 오른쪽 패널의 "파일" 탭: 키보드가 있는 창의 폴더를 보이는 파일 트리.
 // 기본 files 모드를 바탕으로, 파일을 누르면 패널의 미리보기 탭(chat-preview)에서 연다.
 // "바뀐 파일만" 을 켜면 git 으로 바뀐 파일만 한 줄씩 모아 보인다.
+// 줄을 오른쪽 클릭하면 메뉴(props.view === "menu" 인 팝업): Finder에서 보기.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, panes, focused, exec, watchFolder, theme, window, layout, shared, setShared, run } from "herdr";
+import { spaces, panes, focused, exec, watchFolder, theme, window, layout, shared, setShared, run, props, openOverlay, closeOverlay, notify } from "herdr";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -83,8 +84,34 @@ async function directory(path, on) {
   return out;
 }
 
+// 오른쪽 클릭 메뉴. 다른 컴퓨터의 폴더는 이 Mac 의 Finder 로 열 수 없어 빠진다.
+const MENU_ITEM = 30;
+function openMenu(abs, on) {
+  openOverlay({ mod: "slack-files", kind: "popup", width: 200, height: 12 + MENU_ITEM, props: { view: "menu", path: abs, on } });
+}
+
+async function revealInFinder(abs) {
+  const mac = window()?.platform === "macos";
+  const r = mac ? await exec("open", ["-R", abs]) : await exec("xdg-open", [abs.replace(/\/[^/]*$/, "") || "/"]);
+  if (r.code !== 0) notify({ title: "Finder에서 열지 못했어요", body: (r.stderr || abs).trim(), level: "error", timeout: 5000 });
+}
+
+function renderMenu(t) {
+  const p = props() ?? {};
+  const close = () => closeOverlay(p.overlay);
+  const item = (id, text, enabled, action) => h_flex().id(id).h(MENU_ITEM).flex_none().px(10).items_center().rounded(4)
+    .text_size(14).text_color(enabled ? t.foreground : t.dim)
+    .when(enabled, el => el.cursor_pointer().hover(s => s.bg(t.accent).text_color(t.ansi15))
+      .on_click((_e, cx) => { cx.spawn(async () => { try { await action(); } finally { close(); } }); }))  // 닫으면 이 팝업의 일도 끊기므로 끝난 뒤에 닫는다
+    .child(text);
+  return v_flex().id("files-menu").size_full().p(6).bg(t.popover)
+    .child(item("reveal", p.on ? "Finder에서 보기 (다른 컴퓨터라 안 돼요)" : "Finder에서 보기", !p.on, () => revealInFinder(p.path)));
+}
+
 export default class Files extends View {
   init(_props, cx) {
+    this.menu = props()?.view === "menu";
+    if (this.menu) return;
     this.saved = new Map();
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {};
     this.refresh(cx);
@@ -259,6 +286,7 @@ export default class Files extends View {
       const path = prefix ? `${prefix}/${entry.name}` : entry.name, open = this.folders.has(path), mark = this.marks[`${this.root}/${path}`];
       out.push(h_flex().id(`file-${path}`).h(28).flex_none().when(this.file === path, el => el.bg(t.selected)).pl(8 + depth * 18).pr(8).gap(7).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => entry.dir ? this.toggle(path, cx) : this.open(path, cx))
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu(`${this.root}/${path}`, this.on); })
         .child(entry.dir ? svg(`mods/slack/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
         .child(svg(`mods/slack/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
         .child(div().flex_1().min_w(0).truncate().child(entry.name))
@@ -277,6 +305,7 @@ export default class Files extends View {
       return h_flex().id(`changed-${abs}`).h(28).flex_none().px(8).gap(7).items_center().rounded(7).cursor_pointer()
         .when(this.file === rel || this.file === abs, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
         .on_click((_e, cx) => this.open(rel, cx))
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu(abs, this.on); })
         .child(svg("mods/slack/file.svg").size(14).flex_none().text_color(t.muted))
         .child(div().flex_none().max_w(200).truncate().child(name))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(dir))
@@ -285,6 +314,7 @@ export default class Files extends View {
   }
 
   render(cx) {
+    if (this.menu) return renderMenu(theme());
     if (key() !== this.context?.key) this.refresh(cx);
     else this.refreshIfDue(cx);
     const t = theme();

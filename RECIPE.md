@@ -177,8 +177,12 @@ starts again from the left. It moves only while the agent works and the chat is 
   quit. After 45s without an agent it gives up with a notification and shows the terminal.
 - **Right panel**: 파일 및 링크 and 터미널 in the tab row (and 파일 in the rail) toggle it; the other
   button switches it. Opening the panel closes the thread pane and opening a thread hides the panel.
-  - 파일: click a file to open it in 미리보기 (markdown rendered, others as source); a ← before the
-    file name goes back to the tree. "바뀐 파일만" shows only files `git status` reports.
+  - 파일: click a file to open it in 미리보기 (markdown rendered, others as source, JSON indented by 2);
+    a ← before the file name goes back to the tree. "바뀐 파일만" shows only files `git status`
+    reports. Right-click a row for Finder에서 보기 (`open -R`; not for another machine's folder).
+  - Entering 미리보기 widens the panel to 760px if it is narrower (once per entry, so a narrower drag
+    stays); going back to 파일 or 저장됨 returns it to the earlier width.
+  - 미리보기 shows its mode buttons only when there are two (Diff/File, Preview/Source).
   - 미리보기's maximize opens the preview in a large window.
   - 터미널 starts a shell per channel (`hc run --bg --keep --no-parent`, label `slack.panel=<space>`,
     no Herdr tab), and swaps to that channel's shell when you change channels.
@@ -337,8 +341,9 @@ starts again from the left. It moves only while the agent works and the chat is 
 - `mods/slack-toast`: reopens each notification as a `kind: "window"` overlay at the top right of the
   chat column, under the header: left of the right panel when it is open (layout node `panel`) and of
   the thread pane (its width in shared `slack.threadW`, written by `slack-chat`).
-- `mods/slack-files`: a copy of Herdr's shipped `files` with Korean labels, a 바뀐 파일만 toggle, and
-  clicks that open the file in `chat-preview` (request in shared `chat.preview`, `from: "files"`).
+- `mods/slack-files`: a copy of Herdr's shipped `files` with Korean labels, a 바뀐 파일만 toggle,
+  clicks that open the file in `chat-preview` (request in shared `chat.preview`, `from: "files"`),
+  and a right-click popup (the same mod with `props.view: "menu"`).
 - `mods/chat-preview`: Chat Plus's preview (MIT, see its `LICENSE` and `NOTICE.md`), plus the ← back
   to the file tree.
 - Shipped mods used: `changes`, `menu`, `picker`, `worktree`; `project-open` if installed.

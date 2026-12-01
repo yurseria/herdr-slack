@@ -33,8 +33,11 @@ export default class Preview extends View {
     if(generation!==this.generation)return;
     if(text==null)throw new Error("This file is no longer available.");
     if(text.includes("\0"))throw new Error("Binary file · no text preview");
-    this.limited=text.length>400000;
-    this.text=text.slice(0,400000);
+    // JSON is shown indented (2 spaces); a file that doesn't parse is shown as it is.
+    let shown=text;
+    if(/\.json$/i.test(request.file)){try{shown=JSON.stringify(JSON.parse(text),null,2);}catch{}}
+    this.limited=shown.length>400000;
+    this.text=shown.slice(0,400000);
     this.markdownParts=this.text.includes("|")?splitMarkdownTables(this.text):[{md:this.text}];
     const t=theme();
     this.code=EditorState.new({value:this.text,language:LANG[request.file.split('.').at(-1)?.toLowerCase()]??"text",readonly:true,
@@ -168,12 +171,14 @@ export default class Preview extends View {
    .when(Boolean(request),el=>el
     .child(div().px(12).py(6).text_size(11).text_color(t.dim).truncate().tooltip(request.file)
      .child(`${request.on?request.on+': ':''}${request.file}${request.line?':'+request.line:''}`))
-    .child(h_flex().px(8).pb(6).gap(4).items_center().border_b(1).border_color(t.border)
+    // Mode buttons only when there is more than one view (Diff/File, Preview/Source); a lone Source did nothing.
+    .when(Boolean(request.change)||markdown||pictureFile,el=>el.child(h_flex().px(8).pb(6).gap(4).items_center().border_b(1).border_color(t.border)
      .when(Boolean(request.change),row=>row.child(button("preview-mode-diff","Diff",()=>this.update(key,{mode:"diff"}),mode==='diff')))
      .when(markdown,row=>row.child(button("preview-mode-md","Preview",()=>this.update(key,{mode:"preview"}),mode==='preview')))
      .when(!pictureFile,row=>row.child(button("preview-mode-source",request.change?'File':'Source',()=>this.update(key,{mode:"source"}),mode==='source')))
      .when(pictureFile,row=>row.child(div().px(8).py(5).text_size(12).text_color(t.muted).child("Image")))
-     .child(div().flex_1()))
+     .child(div().flex_1())))
+    .when(!request.change&&!markdown&&!pictureFile,el=>el.child(div().h(1).flex_none().bg(t.border)))
     .when(mode==='diff'&&Boolean(request.change),row=>row.child(this.diff(request,t)))
     .when(mode!=='diff',row=>row
      .when(Boolean(this.error),body=>body.child(div().p(16).text_size(12).text_color(t.blocked).child(this.error)))
