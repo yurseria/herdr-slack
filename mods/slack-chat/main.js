@@ -7,7 +7,7 @@ import { v_flex, h_flex, TextView, TextareaState, Textarea, Popover, HoverCard, 
 import {
   exec, hc, run, props, terminals, panes, spaces, theme, settings, appHome, home,
   watchFolder, nextCommand, pickFolder, shared, setShared, closeOverlay, machines, openOverlay, notify,
-  layout, keys, window as appWindow,
+  layout, keys, window as appWindow, agents,
 } from "herdr";
 import * as fs from "fs/promises";
 import { watchRender, reloadChat, markBooted } from "./recover.js";
@@ -36,6 +36,7 @@ import { withPending } from "./timeline.js";
 import { renderTable } from "./table-view.js";
 import { splitMarkdownTables } from "./table.js";
 import { sidebarVisible, hoverGeometry } from "./hover-diff.js";
+const SAVED_KEY = "slack.saved"; // the Slack layout's 저장됨 (mods/slack/saved.js)
 import { fileLink, previewKey, previewLayout } from "./preview.js";
 import { diffLines, diffGroups } from "./diff.js";
 import { compactSettings, toolSummary, summaryLine, commandPreview } from "./display.js";
@@ -1805,6 +1806,28 @@ export default class Chat extends View {
     this.askSideQ(question, cx, this.replyThreads.get(th.key), replyQuestion(th.text, question));
   }
 
+  // Slack '저장됨': the bookmark in the hover toolbar keeps a copy of the message in shared slack.saved
+  // (newest first, at most 200); the Slack layout's sidebar lists them and shows one in its right panel.
+  savedId(e) {
+    return `${this.file ?? this.term}#${e.key}`;
+  }
+
+  toggleSaved(e, text) {
+    const id = this.savedId(e);
+    const list = shared(SAVED_KEY) ?? [];
+    if (list.some((s) => s.id === id)) return setShared(SAVED_KEY, list.filter((s) => s.id !== id));
+    const agent = agents().find((a) => a.address === this.term) ?? null;
+    const p = this.terminal()?.program ?? agent?.program ?? null;
+    const mine = e.kind === "user";
+    setShared(SAVED_KEY, [{
+      id, kind: mine ? "user" : "assistant", text: String(text ?? "").slice(0, 20000),
+      author: mine ? this.discordUser() : p?.name ?? "에이전트",
+      program: p ? { name: p.name, icon: p.icon ?? null, tint: Boolean(p.tint), tile: p.tile ?? null, color: p.color ?? null } : null,
+      space: agent?.space ?? null, spaceName: agent?.space_name ?? null, tab: agent?.tab ?? null, tabName: agent?.tab_name ?? null,
+      at: e.sentAt ?? null, savedAt: Date.now(),
+    }, ...list].slice(0, 200));
+  }
+
   // Slack: hovering a message darkens its row and floats a small icon toolbar at its top right.
   slackHoverRow(e, row, t) {
     const key = `msg-${e.key}`;
@@ -1816,8 +1839,10 @@ export default class Chat extends View {
       .on_mouse_down("left", (_ev, cx) => cx.stop_propagation())
       .on_click((_ev, cx) => { cx.stop_propagation(); action(cx); })
       .child(svg(`mods/slack-chat/icons/${icon}.svg`).size(17));
+    const saved = (shared(SAVED_KEY) ?? []).some((s) => s.id === this.savedId(e));
     const buttons = [
       btn("copy", copied ? "check" : "copy", copied ? "복사했어요" : "복사", (cx) => this.copyOut(text, key, cx)),
+      btn("save", saved ? "bookmark-fill" : "bookmark", saved ? "저장 취소" : "나중을 위해 저장", (cx) => { this.toggleSaved(e, text); cx.notify(); }),
       e.kind === "assistant"
         ? btn("thread", "thread", "스레드에 댓글 달기", (cx) => this.openReplyThread(e, cx))
         : btn("edit", "edit", "수정해서 다시 보내기", (cx) => { this.input.set_value(""); this.input.replace(unwrapPasted(e.text)); this.input.focus(); cx.notify(); }),

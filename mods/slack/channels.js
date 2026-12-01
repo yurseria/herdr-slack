@@ -3,6 +3,7 @@
 //             · '채널'(저장소 밖 스페이스) · 다이렉트 메시지(= 지금 채널의 에이전트)
 //   dms       모든 에이전트를 최근 순으로(슬랙 DM 목록)
 //   activity  작업한 세션을 날짜별 최근 순으로, '읽지 않은 항목'으로 빨간 점 있는 것만(슬랙 '내 활동')
+//   saved     채팅에서 책갈피로 저장한 메시지(슬랙 '저장됨', saved.js)
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { panes, focused, run, openOverlay, shared, setShared, home } from "herdr";
@@ -19,6 +20,7 @@ const HEADER_HEIGHT = 52;
 const ROW_HEIGHT = 28;
 const CARD_HEIGHT = 56;
 import { newChannelOverlay } from "./newchannel.js";
+import { savedList } from "./saved.js";
 import { activityAt, isUnread, groupByDay, timeLabel, lastPrompt, stoppedSessions, UNREAD_ONLY_KEY } from "./activity.js";
 // 사이드바에서 만드는 채널은 새 스페이스(작업 폴더에서 시작).
 const NEW_MENU = newChannelOverlay("space");
@@ -265,6 +267,7 @@ function homeList(view, t, space) {
       .on_mouse_up("left", (_e, cx) => endDrag(cx, true))
       .on_hover((on, cx) => { if (!on) endDrag(cx, false); })
       .child(quickLink(t, "unread", "ph-notification-line", "읽지 않은 항목", attention, (_e, cx) => { setShared(UNREAD_ONLY_KEY, true); go("activity")(_e, cx); }))
+      .child(quickLink(t, "saved", "ri-bookmark-line", "저장됨", 0, go("saved")))
       .child(quickLink(t, "directory", "ri-contacts-book-3-line", "디렉터리", 0, openPicker))
       .child(div().mx(16).my(10).h(1).flex_none().bg(glass(t).line))
       .children(order.map((id) => sectionBlock(view, t, id, byId.get(id).nodes)))
@@ -387,8 +390,9 @@ export function renderChannels(view, t, forced = null) {
       "아직 에이전트가 없어요. 오른쪽 위 연필을 눌러 Claude 를 시작해 보세요."));
   }
   // 내 활동은 채팅과 같은 바탕에, 채팅과의 경계를 카드 사이 선과 같은 회색으로.
-  if (mode === "activity") {
-    return v_flex().id("sidebar").size_full().bg(t.background).border_r_1().border_color(t.border).child(activityList(t));
+  if (mode === "activity" || mode === "saved") {
+    return v_flex().id("sidebar").size_full().bg(t.background).border_r_1().border_color(t.border)
+      .child(mode === "saved" ? savedList(t, header(t, "저장됨", null)) : activityList(t));
   }
   const space = visibleSpaces().find((s) => s.active) ?? visibleSpaces().find((s) => s.id === focused()?.space);
   if (!space) return shell(div().p(16).text_size(13).text_color(t.muted).child("워크스페이스가 없어요. 왼쪽 + 로 프로젝트를 여세요."));

@@ -3,6 +3,7 @@
 //   미리보기  chat-preview 모드(채팅의 파일 링크, 파일 트리에서 연 파일)
 //   파일      slack-files 모드(파일 트리, 바뀐 파일만 보기)
 //   터미널    채널(스페이스)마다 셸 하나. hc run 으로 탭 없이 띄우고 panel-term-<채널> 블록에 보인다.
+//   저장됨    저장한 메시지 하나(panel-saved 블록, saved.js). 사이드바 '저장됨'에서 고르면 연다. 탭 줄은 숨긴다.
 // 터미널 탭에서는 패널을 TERM_PX 로 넓히고, 다른 탭으로 가면 넓히기 전 폭으로 돌린다.
 // 채팅의 스레드 칸과는 한 번에 하나만 보인다(스레드 쪽은 slack-chat 이 맡는다).
 import { div } from "gpui-kit";
@@ -18,6 +19,7 @@ const TABS = "panel-tabs";
 const PREVIEW = "chat-preview";
 const FILES = "files";
 const TERM_PREFIX = "panel-term-";
+const SAVED = "panel-saved";
 const TERM_PX = 560;
 const TERM_FONT = 12;                  // 패널 터미널만 작은 글자(다른 터미널은 Herdr 기본 14)
 const WIDTH_KEY = "slack.panelW";      // 터미널 탭으로 넓히기 전 폭(넓혀 있는 동안만 값이 있다)
@@ -41,7 +43,7 @@ const alive = (address) => Boolean(address) && terminals().some((x) => x.address
 export function panelState(tree = layout()) {
   const panel = findNode(tree, PANEL);
   const active = findNode(tree, STACK)?.active ?? null;
-  const tab = !active ? null : active === PREVIEW ? "preview" : active.startsWith(TERM_PREFIX) ? "terminal" : "files";
+  const tab = !active ? null : active === PREVIEW ? "preview" : active === SAVED ? "saved" : active.startsWith(TERM_PREFIX) ? "terminal" : "files";
   return { shown: Boolean(panel) && !panel.hidden, tab, active, width: panel?.size?.px ?? null };
 }
 
@@ -123,9 +125,31 @@ export async function selectPanelTab(tab) {
 
 export const hidePanel = () => herdr("layout.hide", { id: PANEL });
 
+// 저장한 메시지 칸: 블록이 없으면(처음, 또는 예전 레이아웃) 패널 스택에 넣고 고른다. 무엇을 보일지는 shared slack.savedOpen.
+export async function openSavedPane() {
+  await withLayout(async () => {
+    const tree = layout();
+    if (!findNode(tree, SAVED)) {
+      const next = JSON.parse(JSON.stringify(tree));
+      const stack = findNode(next, STACK);
+      stack.children.push({ id: SAVED, type: "block", content: { mod: "slack", props: { view: "savedpane" } } });
+      stack.active = SAVED;
+      findNode(next, PANEL).hidden = false;
+      const tabs = findNode(next, TABS);
+      if (tabs) tabs.hidden = true;
+      await herdr("layout.set", { layout: next });
+    } else {
+      await herdr("layout.select", { stack: STACK, child: SAVED });
+      await herdr("layout.hide", { id: TABS });
+      await herdr("layout.show", { id: PANEL });
+    }
+    await restoreWidth();
+  });
+}
+
 // 머리줄·레일 버튼. "files" 는 파일 및 링크(미리보기나 파일 탭), "terminal" 은 터미널 탭. 이미 보이면 닫는다.
 export function panelButtonOn(kind, st = panelState()) {
-  return st.shown && (kind === "terminal" ? st.tab === "terminal" : st.tab !== "terminal");
+  return st.shown && (kind === "terminal" ? st.tab === "terminal" : st.tab !== "terminal" && st.tab !== "saved");
 }
 
 export function togglePanel(kind) {
@@ -148,7 +172,8 @@ export function syncPanel(view, cx) {
   const st = panelState();
   let work = null;
   const tabs = findNode(layout(), TABS);
-  if (tabs && Boolean(tabs.hidden) !== (st.tab === "terminal")) work = () => withLayout(() => herdr(st.tab === "terminal" ? "layout.hide" : "layout.show", { id: TABS }));
+  const bare = st.tab === "terminal" || st.tab === "saved"; // 탭 줄 없이 보이는 칸
+  if (tabs && Boolean(tabs.hidden) !== bare) work = () => withLayout(() => herdr(bare ? "layout.hide" : "layout.show", { id: TABS }));
   else if (st.tab !== "terminal" && shared(WIDTH_KEY) != null) work = () => withLayout(restoreWidth);
   else if (st.shown && st.tab === "terminal") {
     const space = activeSpace();

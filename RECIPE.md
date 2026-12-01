@@ -32,7 +32,8 @@ gradient from the top-left corner, `#9C0000` to `#070C52`.
   - **Sidebar** (300px, 220–480, resizable; black 28% over the gradient)
     - Header (52px): the workspace name (18px bold) with ⌄, a gear and a pen.
     - "대화 찾기..." field.
-    - Quick links: 읽지 않은 항목 (with a count badge), 디렉터리; then a hairline. DMs are the rail's DM.
+    - Quick links: 읽지 않은 항목 (with a count badge), 저장됨, 디렉터리; then a hairline. DMs are the
+      rail's DM.
     - Sections, each with a 28px head: your own sections, one section per git repository (its name)
       and "채널" for spaces outside any repository, in the order you dragged them (default: yours,
       repositories, 채널); then + 채널 추가, then "다이렉트 메시지" (this channel's agents with
@@ -96,6 +97,12 @@ starts again from the left. It moves only while the agent works and the chat is 
 - Channel names: a name you gave; else the branch without `feat/`, `fix/`… prefixes; else the agent's
   session title; else "새 채널" (numbered when repeated). A new channel appears only once its
   repository is known, so it never jumps sections.
+- 저장됨: hovering a chat message shows a bookmark in its toolbar (Remix `bookmark`, filled once saved;
+  click again to unsave). The sidebar's 저장됨 lists saved messages, newest saved first, the same
+  way 내 활동 does (500px, chat background, gray lines): avatar, the text's first two lines without
+  markdown marks, then `#channel · author · date` (time if today) and a filled bookmark that unsaves.
+  The rail keeps 홈 selected. Clicking one opens it in the right panel (tab row hidden): "저장됨"
+  and `#channel` over the author, time and full markdown text, with 채널로 이동 and 저장 취소.
 - 홈 shows channels, DM shows every agent (newest first). 내 활동 lists every session by when it last
   moved, newest first, under day headings (오늘, 어제, 11월 22일 일요일); a 읽지 않은 항목 chip filters to
   the unread ones (blocked, or done and unseen). Like Slack's activity list, it widens the sidebar to
@@ -280,6 +287,10 @@ starts again from the left. It moves only while the agent works and the chat is 
     using its own sidecar cache (`data/slack/flockbook-activity-cache.json`); its last row time
     replaces the recorded time. Stopped sessions (from `slack.resume`) are read straight from the log
     file's last 2MB with `python3` into shared `slack.activityStopped`.
+  - `saved.js`: 저장됨 list and pane. `slack-chat` writes shared `slack.saved` (newest first, at most
+    200; `{id: <log>#<key>, kind, text, author, program, space, spaceName, tab, tabName, at, savedAt}`);
+    the open one is shared `slack.savedOpen`. The pane is a `panel-saved` block
+    (`{mod: "slack", props: {view: "savedpane"}}`) that `panel.js` adds to `panel-body` when missing.
   - `newchannel.js`: folder search runs `find ~ -maxdepth 5`, pruning hidden folders (except
     `.config`), `node_modules`, `Library`, `*.app`, `*.photoslibrary` and build folders.
   - `theme.js`, `themepanel.js`, `gradient.py` (a 320×200 PNG, stretched), and `slackpalettes.js`: the
@@ -451,6 +462,8 @@ starts again from the left. It moves only while the agent works and the chat is 
   clicking the second option and 보내기 answers it, and the conversation then shows "✓ 답 …".
 - Copying a message with Korean text and pasting it elsewhere gives the same text.
 - Dragging a repository section above your own sections keeps that order after a restart.
+- Saving a reply from its bookmark lists it under 저장됨; clicking it shows the whole text in the right
+  panel, and 저장 취소 removes it from the list.
 - 내 활동 shows yesterday's sessions under 어제 with their times; 읽지 않은 항목 leaves only red-dot
   sessions.
 - With `mods/slack/version.json` set to an older version, restarting Herdr shows the update dialog;

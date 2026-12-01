@@ -1,0 +1,139 @@
+// '저장됨'(슬랙처럼): 채팅 메시지 도구 막대의 책갈피로 저장한 메시지. slack-chat 이 shared slack.saved 에 적는다.
+//   목록  사이드바 '저장됨' 화면(내 활동처럼 넓게): 아바타 · 본문 앞 두 줄 · #채널 · 작성자 · 날짜, 최근 저장 먼저
+//   보기  항목을 누르면 오른쪽 패널(panel-saved 블록)에 전체 본문 · 채널로 이동 · 저장 취소
+// 항목: { id, kind: "user" | "assistant", text, author, program, space, spaceName, tab, tabName, at, savedAt }
+import { div, image } from "gpui-kit";
+import { v_flex, h_flex, TextView } from "gpui-base";
+import { shared, setShared, spaces, run, notify } from "herdr";
+import { icon, strong, programAvatar } from "./parts.js";
+import { timeLabel } from "./activity.js";
+import { profile } from "./spaceimage.js";
+import { themeColors, textOn } from "./theme.js";
+import { openSavedPane, hidePanel } from "./panel.js";
+
+export const SAVED_KEY = "slack.saved";
+export const SAVED_OPEN_KEY = "slack.savedOpen";
+export const savedItems = () => shared(SAVED_KEY) ?? [];
+const openItem = () => savedItems().find((s) => s.id === shared(SAVED_OPEN_KEY)) ?? null;
+
+export function removeSaved(id) {
+  setShared(SAVED_KEY, savedItems().filter((s) => s.id !== id));
+}
+
+// 목록에 보일 글: 마크다운 기호를 걷어 낸 앞 두 줄.
+function preview(text) {
+  return String(text ?? "")
+    .replace(/```[^\n]*\n?/g, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|`)/g, "")
+    .split("\n").map((l) => l.replace(/^\s*(#{1,6}\s+|>\s?)/, "").trim()).filter(Boolean).slice(0, 2);
+}
+
+// 슬랙처럼 오늘이면 시각, 아니면 '11월 4일'(올해가 아니면 연도도).
+function dateLabel(ms) {
+  if (ms == null) return "";
+  const d = new Date(ms);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return timeLabel(ms);
+  const year = d.getFullYear() !== now.getFullYear() ? `${d.getFullYear()}년 ` : "";
+  return `${year}${d.getMonth() + 1}월 ${d.getDate()}일`;
+}
+
+// 에이전트 말은 프로그램 아바타, 내 말은 프로필 사진(없으면 이름 첫 글자).
+function avatar(t, s, size) {
+  if (s.kind === "assistant") return programAvatar(t, s.program, size);
+  const picture = profile().image;
+  return picture ? image(picture).size(size).flex_none().rounded(Math.round(size * 0.22))
+    : div().size(size).flex_none().rounded(Math.round(size * 0.22)).flex().items_center().justify_center().bg("#5b5fc7")
+      .text_size(size * 0.42).font_bold().text_color(t.accent_foreground).child(Array.from(s.author ?? "?")[0]?.toUpperCase() ?? "?");
+}
+
+function open(s) {
+  setShared(SAVED_OPEN_KEY, s.id);
+  openSavedPane().catch((error) => notify({ title: "저장한 메시지를 열지 못했어요", body: String(error?.message ?? error), level: "error" }));
+}
+
+function savedCard(t, s, i, picked) {
+  const pick = picked ? themeColors().item : null;
+  const ink = pick ? textOn(pick) : null;
+  const lines = preview(s.text);
+  return h_flex().id(`saved-${i}`).flex_none().pl(18).pr(14).py(12).gap(10).items_start().cursor_pointer()
+    .border_b_1().border_color(t.border)
+    .when(picked, (el) => el.bg(pick))
+    .when(!picked, (el) => el.hover((st) => st.bg(t.hover)))
+    .on_click(() => open(s))
+    .child(div().pt(2).flex_none().child(avatar(t, s, 36)))
+    .child(v_flex().flex_1().min_w(0).gap(2)
+      .children((lines.length ? lines : ["(빈 메시지)"]).map((line, n) => div().id(`saved-${i}-l${n}`).min_w(0).truncate()
+        .text_size(14).text_color(ink ?? t.foreground).child(line)))
+      .child(h_flex().pt(4).min_w(0).gap(4).items_center().text_size(12.5).text_color(ink ?? t.muted)
+        .when(Boolean(ink), (el) => el.opacity(0.85))
+        .when(Boolean(s.spaceName), (el) => el.child(div().flex_none().child(`#${s.spaceName}`)).child(div().flex_none().child("·")))
+        .child(div().min_w(0).truncate().font_bold().child(s.author ?? ""))
+        .child(div().flex_none().child("·"))
+        .child(div().flex_none().child(dateLabel(s.at ?? s.savedAt)))))
+    .child(div().id(`saved-${i}-remove`).size(26).flex_none().flex().items_center().justify_center().rounded(6)
+      .text_color(ink ?? t.muted).tooltip("저장 취소").hover((st) => st.bg(t.raised).text_color(strong(t)))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); removeSaved(s.id); })
+      .child(icon("ri-bookmark-fill", 16)));
+}
+
+// 사이드바 '저장됨' 화면. head 는 사이드바 머리(channels.js 의 header).
+export function savedList(t, head) {
+  const list = savedItems();
+  const picked = shared(SAVED_OPEN_KEY);
+  return v_flex().size_full()
+    .child(head)
+    .child(div().px(18).pb(8).flex_none().text_size(13).text_color(t.muted).child(list.length ? `${list.length}개 항목` : ""))
+    .child(v_flex().id("saved-list").flex_1().min_h(0).pb(16).overflow_y_scroll()
+      .when(list.length === 0, (el) => el.child(div().px(18).py(8).text_size(13).text_color(t.muted)
+        .child("저장한 메시지가 없어요. 채팅에서 메시지에 마우스를 올리고 책갈피를 누르면 여기에 모여요.")))
+      .when(list.length > 0, (el) => el.child(div().h(1).flex_none().bg(t.border)))
+      .children(list.map((s, i) => savedCard(t, s, i, s.id === picked))));
+}
+
+function goToChannel(s) {
+  const space = spaces().find((x) => x.id === s.space);
+  const tab = space?.tabs?.find((x) => x.id === s.tab);
+  if (!space) return notify({ title: "이 채널은 이미 닫혔어요", body: `#${s.spaceName ?? ""}`, level: "warning", timeout: 4000 });
+  run("space.select", { id: space.id });
+  if (tab) run("tab.select", { id: tab.id });
+}
+
+function paneButton(t, id, text, primary, action) {
+  return h_flex().id(id).h(30).px(12).items_center().rounded(6).cursor_pointer()
+    .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
+    .text_color(primary ? t.solid_foreground : t.foreground).text_size(13).font_bold()
+    .hover((st) => st.opacity(0.88)).on_click(action).child(text);
+}
+
+// 오른쪽 패널의 저장한 메시지(슬랙의 스레드 칸처럼 머리 + 본문).
+export function renderSavedPane(_view, t) {
+  const s = openItem();
+  const close = () => { setShared(SAVED_OPEN_KEY, null); hidePanel(); };
+  const head = h_flex().id("saved-pane-head").h(49).flex_none().pl(16).pr(8).gap(8).items_center().border_b_1().border_color(t.border)
+    .child(div().flex_none().text_size(17).font_bold().text_color(strong(t)).child("저장됨"))
+    .child(div().min_w(0).flex_1().truncate().text_size(13).text_color(t.muted).child(s?.spaceName ? `#${s.spaceName}` : ""))
+    .child(div().id("saved-pane-close").size(28).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
+      .text_size(18).text_color(t.muted).tooltip("닫기").hover((st) => st.bg(t.hover).text_color(strong(t)))
+      .on_click(close).child("×"));
+  if (!s) {
+    return v_flex().id("saved-pane").size_full().bg(t.background).child(head)
+      .child(div().p(16).text_size(13).text_color(t.muted).child("저장됨 목록에서 메시지를 고르면 여기에 보여요."));
+  }
+  return v_flex().id("saved-pane").size_full().bg(t.background).child(head)
+    .child(v_flex().id("saved-pane-body").flex_1().min_h(0).overflow_y_scroll().px(16).py(14).gap(12)
+      .child(h_flex().gap(10).items_start()
+        .child(avatar(t, s, 36))
+        .child(v_flex().flex_1().min_w(0).gap(4)
+          .child(h_flex().gap(8).items_center()
+            .child(div().min_w(0).truncate().text_size(15).font_bold().text_color(strong(t)).child(s.author ?? ""))
+            .child(div().flex_none().text_size(12).text_color(t.muted).child(`${dateLabel(s.at ?? s.savedAt)}${s.at && dateLabel(s.at) !== timeLabel(s.at) ? ` ${timeLabel(s.at)}` : ""}`)))
+          .child(TextView.markdown(`saved-text-${s.savedAt}`, s.text ?? "").raw_html(false).selectable(true)
+            .text_size(15).text_color(t.foreground))
+          .when(Boolean(s.tabName), (el) => el.child(div().pt(4).text_size(12.5).text_color(t.dim).child(`#${s.spaceName ?? ""} · ${s.tabName}`))))))
+    .child(h_flex().flex_none().px(16).py(12).gap(8).border_t_1().border_color(t.border)
+      .child(paneButton(t, "saved-go", "채널로 이동", true, () => goToChannel(s)))
+      .child(paneButton(t, "saved-remove", "저장 취소", false, () => { removeSaved(s.id); close(); })));
+}
