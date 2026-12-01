@@ -34,18 +34,61 @@ function isLight(t) {
 }
 // 가장 진한 글자(이름, 날짜, 제목). 다크에선 흰색(ansi15), 라이트에선 본문색. ansi15 는 라이트 터미널에서 회색이다.
 export const strong = (t) => (isLight(t) ? t.foreground : t.ansi15 ?? t.foreground);
-// Claude 의 주황. 다른 에이전트는 프로그램 색(없으면 진한 글자색).
-const CLAUDE_ORANGE = "#d97757";
-export const nameColor = (t, program) => /claude/i.test(`${program?.key ?? ""} ${program?.name ?? ""}`) ? CLAUDE_ORANGE
-  : program?.color ?? program?.tile ?? strong(t);
+const lumaOf = (c) => {
+  const hex = String(c ?? "").replace(/^#/, "");
+  if (!/^[0-9a-f]{6}/i.test(hex)) return null;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+};
+const rgbOf = (c) => [0, 2, 4].map((i) => parseInt(String(c).replace(/^#/, "").slice(i, i + 2), 16));
+const mixHex = (a, b, k) => `#${rgbOf(a).map((x, i) => Math.round(x + (rgbOf(b)[i] - x) * k).toString(16).padStart(2, "0")).join("")}`;
+
+// 에이전트 이름 색: [다크 바탕용, 라이트 바탕용]. 라이트 쪽은 흰 바탕에서 읽히도록 더 진하다.
+const AGENT_COLORS = [
+  [/claude/i, ["#d97757", "#d97757"]], // Claude 주황
+  [/codex|openai/i, ["#5ab9e8", "#1d9bd1"]], // 하늘색
+  [/gemini/i, ["#8ab4f8", "#1a73e8"]],
+  [/copilot/i, ["#c297ff", "#8250df"]],
+  [/opencode/i, ["#f5a742", "#b86e00"]],
+  [/\bamp\b/i, ["#f87171", "#d23b3b"]],
+];
+// 바탕에서 읽히는 색: 바탕과 밝기 차가 MIN_CONTRAST 보다 작으면 글자색 쪽(라이트는 검정, 다크는 흰색)으로 섞는다.
+// 무채색(흰색·검정 타일 색 등)은 섞어도 회색이 될 뿐이라 진한 글자색을 쓴다.
+const MIN_CONTRAST = 90;
+function readable(t, c) {
+  const lb = lumaOf(t.background), lc = lumaOf(c);
+  if (lc === null || lb === null) return strong(t);
+  const [r, g, b] = rgbOf(c);
+  if (Math.max(r, g, b) - Math.min(r, g, b) < 24) return strong(t);
+  const toward = isLight(t) ? "#000000" : "#ffffff";
+  let out = c, k = 0;
+  while (Math.abs(lumaOf(out) - lb) < MIN_CONTRAST && k < 0.8) out = mixHex(c, toward, (k += 0.1));
+  return out;
+}
+// 알려진 에이전트는 정해 둔 색, 다른 프로그램은 제 색(color, 없으면 tile)을 바탕에 맞춰 읽히게 한다.
+export const nameColor = (t, program) => {
+  const who = `${program?.key ?? ""} ${program?.name ?? ""}`;
+  const known = AGENT_COLORS.find(([re]) => re.test(who));
+  if (known) return known[1][isLight(t) ? 1 : 0];
+  const c = program?.color ?? program?.tile;
+  return c ? readable(t, c) : strong(t);
+};
+// 아이콘 바탕: 그림 아이콘(제 색이 있는 것)의 바탕이 거의 검정이면 라이트 모드에서는 밝은 바탕에 얇은 테두리로 그린다.
+export const faceTile = (t, program) => {
+  const tile = program?.tile ?? t.accent;
+  const darkTile = (lumaOf(tile) ?? 255) < 60;
+  return isLight(t) && program?.icon && !program.tint && darkTile ? { bg: t.raised ?? "#f0f0f0", border: t.border } : { bg: tile, border: null };
+};
 
 export function programFace(t, program, size, radius) {
   const glyph = Math.round(size * 0.6);
   const art = !program?.icon ? div().text_size(size * 0.45).font_semibold().child((program?.name ?? "A").slice(0, 1))
     : program.tint ? svg(program.icon).size(glyph).text_color(program.color ?? t.accent_foreground)
       : image(program.icon).w(glyph).h(glyph);
+  const tile = faceTile(t, program);
   return div().size(size).flex_none().rounded(radius).flex().items_center().justify_center()
-    .bg(program?.tile ?? t.accent).text_color(t.accent_foreground).child(art);
+    .bg(tile.bg).when(Boolean(tile.border), (el) => el.border_1().border_color(tile.border))
+    .text_color(t.accent_foreground).child(art);
 }
 
 export function userFace(t, name, size, radius, picture = null) {

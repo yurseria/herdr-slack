@@ -32,13 +32,15 @@ import { renderChannelMenu, renderSectionMenu, renderWorkspaceMenu, renderNameDi
 import { watchRepos } from "./repos.js";
 import { renderNewChannel, initNewChannel } from "./newchannel.js";
 import { renderThemePanel, initThemePanel } from "./themepanel.js";
-import { applyBackground, isLight, slackTheme } from "./theme.js";
+import { applyBackground, isLight, slackTheme, navTheme } from "./theme.js";
 import { loadDemo } from "./demo.js";
 import { loadTilePrefixes } from "./repos.js";
 import { handleImageRequest } from "./spaceimage.js";
 import { trackActivity, fillFromLogs } from "./activity.js";
 import { renderPanelTabs, renderPreviewBar, syncPanel } from "./panel.js";
 
+// 창 바탕(테마 색) 위에 그리는 부분: 바탕이 어두우면 글자를 흰색 계열로 쓴다(navTheme).
+const NAV_VIEWS = new Set(["topbar", "rail", "channels"]);
 const VIEWS = { topbar: renderTopbar, rail: renderRail, channels: renderChannels, header: renderHeader, paneltabs: renderPanelTabs };
 // herdr-app check 는 props 를 못 넘겨서 모든 부분을 나란히 그린다(크기는 레이아웃과 같게).
 const CHECK_SIZES = { topbar: [600, 40], rail: [70, 600], channels: [260, 600], dms: [260, 600], activity: [260, 600], header: [600, HEADER_HEIGHT], paneltabs: [390, 40] };
@@ -127,6 +129,6 @@ export default class Slack extends View {
       return h_flex().size_full().children(Object.entries(CHECK_VIEWS).map(([name, draw]) =>
         h_flex().w(CHECK_SIZES[name][0]).h(CHECK_SIZES[name][1]).flex_none().child(draw(this, t))));
     }
-    return VIEWS[this.view](this, t);
+    return VIEWS[this.view](this, NAV_VIEWS.has(this.view) ? navTheme(t, this.view === "channels" ? "sidebar" : "nav") : t);
   }
 }

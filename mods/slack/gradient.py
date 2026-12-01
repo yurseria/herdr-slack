@@ -5,7 +5,7 @@
 import sys, zlib, struct, math, random
 
 out, a, b = sys.argv[1], sys.argv[2], sys.argv[3]
-W, H = 800, 500
+W, H = 320, 200  # small: Herdr stretches it to cover the window, and a smooth blend scales without loss
 rgb = lambda h: [int(h.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
 ca, cb = rgb(a), rgb(b)
 random.seed(7)

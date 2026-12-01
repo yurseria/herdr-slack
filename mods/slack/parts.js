@@ -1,7 +1,7 @@
 // 슬랙 풍 블록들이 함께 쓰는 조각: 아이콘, 둥근 네모 아바타, 상태 점, 뱃지, 공유 키.
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { slackTheme, isLight } from "./theme.js";
+import { isLight, textOn, themeColors, luma } from "./theme.js";
 
 // 사이드바가 보여 줄 화면: "home"(채널·DM) | "dms"(모든 에이전트) | "activity"(입력 필요·안 본 완료).
 // 레일이 쓰고 사이드바가 읽는다.
@@ -56,8 +56,12 @@ export function programAvatar(t, program, size) {
   const art = !program?.icon ? div().text_size(size * 0.45).font_bold().child((program?.name ?? "?").slice(0, 1))
     : program.tint ? svg(program.icon).size(glyph).text_color(program.color ?? t.accent_foreground)
       : image(program.icon).w(glyph).h(glyph);
+  // 그림 아이콘(제 색이 있는 것)의 바탕이 거의 검정이면 라이트 바탕에서는 밝은 바탕에 얇은 테두리로(채팅과 같다).
+  const tile = program?.tile ?? t.accent;
+  const soft = isLight(t) && program?.icon && !program.tint && luma(tile) < 60;
   return div().size(size).flex_none().rounded(Math.round(size * 0.22)).flex().items_center().justify_center()
-    .bg(program?.tile ?? t.accent).text_color(t.accent_foreground).child(art);
+    .bg(soft ? t.raised : tile).when(soft, (el) => el.border_1().border_color(t.border))
+    .text_color(t.accent_foreground).child(art);
 }
 
 // 아바타 오른쪽 아래 상태 점(슬랙의 접속 표시). ring 은 점 둘레 바탕색.
@@ -73,6 +77,6 @@ export function withStatusDot(t, avatarEl, size, status, ring) {
 // 빨간 멘션 뱃지(입력이 필요한 에이전트 수).
 export function mentionBadge(t, count) {
   return h_flex().h(18).min_w(18).px(6).rounded(9).flex_none().justify_center().items_center()
-    .bg(slackTheme().notify).text_size(11).font_bold().text_color(t.accent_foreground)
+    .bg(themeColors().notify).text_size(11).font_bold().text_color(textOn(themeColors().notify))
     .child(count > 99 ? "99+" : String(count));
 }

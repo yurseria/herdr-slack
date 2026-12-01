@@ -13,7 +13,7 @@ import { newChannelOverlay } from "./newchannel.js";
 import { visibleAgents } from "./demo.js";
 import { themeOverlay } from "./themepanel.js";
 import { panelButtonOn, togglePanel } from "./panel.js";
-import { slackTheme } from "./theme.js";
+import { themeColors } from "./theme.js";
 
 const WIDTH = 72;
 const TILE = 40;
@@ -68,8 +68,8 @@ function me(t) {
     .child(picture ? image(picture).size(NAV).rounded(8)
       : div().size(NAV).rounded(8).flex().items_center().justify_center().bg("#5b5fc7")
         .text_size(15).font_bold().text_color(t.accent_foreground).child(Array.from(name)[0]?.toUpperCase() ?? "?"))
-    .child(div().absolute().right(-3).bottom(-3).size(13).rounded_full().bg(glass(t).ring)
-      .flex().items_center().justify_center().child(div().size(9).rounded_full().bg(slackTheme().presence)));
+    .child(div().absolute().right(-3).bottom(-3).size(13).rounded_full().bg(themeColors().nav)
+      .flex().items_center().justify_center().child(div().size(9).rounded_full().bg(themeColors().presence)));
 }
 
 export function renderRail(view, t) {

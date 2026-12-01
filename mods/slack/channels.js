@@ -10,7 +10,7 @@ import { cleanTitle, agentSubtitle, channelNames, groupByRepo } from "./look.js"
 import { SCOPE, groupTabs, isCollapsed, toggleCollapsed, orderSections, dropSection } from "./sections.js";
 import { channelMenuOverlay, sectionMenuOverlay, workspaceMenuOverlay, repoLook } from "./sectionmenu.js";
 import { workspace } from "./workspace.js";
-import { slackTheme } from "./theme.js";
+import { textOn, themeColors } from "./theme.js";
 import { visibleSpaces, visibleAgents } from "./demo.js";
 import { repoPending } from "./repos.js";
 import { VIEW_KEY, sidebarView, icon, programAvatar, withStatusDot, mentionBadge, glass, strong } from "./parts.js";
@@ -54,9 +54,9 @@ function findBox(t, label) {
 // 한 줄(빠른 메뉴 · 채널 · DM 공통 틀). 고르면 흰 반투명, 안 본 것은 굵은 흰 글씨.
 function row(t, id, { selected, bright, children, onClick, onRight, onDouble, indent = 10 }) {
   return h_flex().id(id).mx(8).h(ROW_HEIGHT).flex_none().pl(indent).pr(10).gap(8).items_center().rounded(6).cursor_pointer()
-    .text_size(15).text_color(selected ? t.accent_foreground : bright ? strong(t) : t.muted)
+    .text_size(15).text_color(selected ? textOn(themeColors().item) : bright ? strong(t) : t.muted)
     .when(bright || selected, (el) => el.font_bold())
-    .when(selected, (el) => el.bg(slackTheme().selected))
+    .when(selected, (el) => el.bg(themeColors().item))
     .when(!selected, (el) => el.hover((s) => s.bg(glass(t).hover)))
     .when(Boolean(onDouble), (el) => el.on_mouse_down("left", (e) => { if (e.click_count === 2) onDouble(); }))
     .on_click(onClick)
@@ -197,7 +197,7 @@ function dmRow(t, a) {
     bright: a.focused || a.status === "blocked" || a.status === "done",
     onClick: () => focusAgent(a),
     children: [
-      withStatusDot(t, programAvatar(t, a.program, 20), 20, a.status, glass(t).ring),
+      withStatusDot(t, programAvatar(t, a.program, 20), 20, a.status, themeColors().sideSolid),
       div().flex_1().min_w(0).truncate().child(agentName(a)),
       a.status === "blocked" ? mentionBadge(t, 1) : null,
     ].filter(Boolean),
@@ -282,7 +282,7 @@ function agentCard(t, a, now, since) {
     .when(a.focused, (el) => el.bg(glass(t).selected))
     .when(!a.focused, (el) => el.hover((s) => s.bg(glass(t).hover)))
     .on_click(() => focusAgent(a))
-    .child(withStatusDot(t, programAvatar(t, a.program, 36), 36, a.status, glass(t).ring))
+    .child(withStatusDot(t, programAvatar(t, a.program, 36), 36, a.status, themeColors().sideSolid))
     .child(v_flex().flex_1().min_w(0).gap(2)
       .child(div().truncate().text_size(15).font_bold().text_color(strong(t)).child(agentName(a)))
       .child(div().truncate().text_size(13).text_color(a.status === "blocked" ? (glass(t).blockedText ?? t.blocked) : t.muted).child(sub)));
@@ -308,22 +308,25 @@ function activityCard(t, a, at, now, since) {
   const sub = `${agentSubtitle(a.status, since, now)} · ${a.space_name} · #${a.tab_name}`;
   const said = lastPrompt(a);
   const unread = isUnread(a);
+  // 고른 카드는 Slack 처럼 테마의 '선택된 항목' 색 바탕에, 그 위에서 읽히는 글자색.
+  const pick = a.focused ? themeColors().item : null;
+  const ink = pick ? textOn(pick) : null;
   return h_flex().id(`act-${a.address}`).flex_none().pl(18).pr(20).py(12).gap(10).items_start().cursor_pointer()
     .border_b_1().border_color(t.border)
-    .when(a.focused, (el) => el.bg(t.selected))
+    .when(a.focused, (el) => el.bg(pick))
     .when(!a.focused, (el) => el.hover((s) => s.bg(t.hover)))
     .on_click(() => focusAgent(a))
     .child(div().pt(2).flex_none().child(withStatusDot(t, programAvatar(t, a.program, 36), 36, a.status, t.background)))
     .child(v_flex().flex_1().min_w(0).gap(2)
       .child(h_flex().gap(8).items_center()
-        .child(div().min_w(0).truncate().text_size(14).text_color(t.foreground).when(unread, (el) => el.font_bold()).child(agentName(a)))
-        .child(div().flex_none().text_size(12).text_color(t.dim).child(timeLabel(at)))
+        .child(div().min_w(0).truncate().text_size(14).text_color(ink ?? t.foreground).when(unread, (el) => el.font_bold()).child(agentName(a)))
+        .child(div().flex_none().text_size(12).text_color(ink ?? t.dim).when(Boolean(ink), (el) => el.opacity(0.8)).child(timeLabel(at)))
         .child(div().flex_1())
-        .when(unread, (el) => el.child(div().size(8).flex_none().rounded_full().bg(slackTheme().notify))))
+        .when(unread, (el) => el.child(div().size(8).flex_none().rounded_full().bg(themeColors().notify))))
       // 마지막 대화(대화 로그에서, 내 말이면 "나: "). 없으면 이 줄은 빠진다.
-      .when(Boolean(said), (el) => el.child(div().min_w(0).truncate().text_size(14).text_color(t.foreground).child(said)))
+      .when(Boolean(said), (el) => el.child(div().min_w(0).truncate().text_size(14).text_color(ink ?? t.foreground).child(said)))
       .child(div().pt(6).min_w(0).truncate().text_size(12.5).font_bold()
-        .text_color(a.status === "blocked" ? (glass(t).blockedText ?? t.blocked) : t.muted).child(sub)));
+        .text_color(ink ?? (a.status === "blocked" ? (glass(t).blockedText ?? t.blocked) : t.muted)).when(Boolean(ink), (el) => el.opacity(0.85)).child(sub)));
 }
 
 // 멈춘 대화(Herdr 재시작으로 셸만 남은 탭): 흐리게, 상태 자리에 '멈춤'. 누르면 그 탭이 열리며 지난 대화를 이어 붙인다.
@@ -378,7 +381,8 @@ function activityList(t) {
 
 export function renderChannels(view, t, forced = null) {
   const mode = forced ?? sidebarView(shared);
-  const shell = (child) => v_flex().id("sidebar").size_full().bg(glass(t).sidebar).child(child);
+  // Slack 처럼 창 바탕 위에 모드별 반투명 한 겹(라이트는 거의 흰색, 다크는 어둡게 누른 색).
+  const shell = (child) => v_flex().id("sidebar").size_full().bg(themeColors().side).child(child);
   if (mode === "dms") {
     return shell(agentList(t, "다이렉트 메시지", [...visibleAgents()].sort((a, b) => b.seq - a.seq),
       "아직 에이전트가 없어요. 오른쪽 위 연필을 눌러 Claude 를 시작해 보세요."));

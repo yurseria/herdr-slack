@@ -5,8 +5,8 @@ each git repository is a section and each checkout or worktree (a Herdr space) i
 main card that follows the system's light or dark mode. Each channel's agent sessions are tabs under the channel header, and an agent tab opens
 as a Slack-style conversation by default. In it, the turn's tool runs fold into a "N개의 댓글" thread, a
 reply can take side questions in a thread, the composer has Slack's formatting bar, and a glowing
-"Claude Code 님이 입력 중…" line runs while the agent works. Themes are Slack's: pick a preset or set
-the four colors and the window gradient yourself. The UI text is Korean.
+"Claude Code 님이 입력 중…" line runs while the agent works. Themes are Slack's: its 28 themes with its own light and
+dark palettes, or your own colors. The UI text is Korean.
 
 ![Slack](preview.png)
 
@@ -84,7 +84,7 @@ starts again from the left. It moves only while the agent works and the chat is 
 **Sidebar and rail**
 - Click a channel to go to its space. Double-click to rename it. Right-click for a menu: move to a
   section, new section, rename, back to the branch name, new worktree (repository channels only),
-  and the space menu.
+  the space menu and 채널 닫기 (closes the space; Herdr asks first).
 - Click a section head to fold it; a folded section still shows the current channel and channels that
   need you. Right-click a section head to rename it, give it an emoji, move it up or down, or delete it
   (its channels go back). A section emoji (or a repository's letter square) takes the caret's place
@@ -128,12 +128,14 @@ starts again from the left. It moves only while the agent works and the chat is 
     any other folder in the way is an error. Clone never asks for a password (`GIT_TERMINAL_PROMPT=0`,
     ssh `BatchMode`).
 - The header's + opens the same dialog for a new tab in this channel.
-- The moon opens **테마**. 화면 모드 (시스템 · 라이트 · 다크) at the top writes `appearance` in Herdr's
-  `settings.json` (시스템 removes it), the only place that choice lives; the whole window follows. It has 7 presets (크림슨 미드나잇, 오버진, 제이드, 라군, 바바라, 무드 인디고,
-  그래파이트) and four colors to set as hex or with the macOS color picker: 시스템 탐색 (window), 선택된
-  항목 (current channel, gradient end), 현재 상태 (presence) and 알림 (badges). A checkbox turns the
-  window gradient on or off. Changes apply at once; the background is redrawn 0.5s after the last
-  change.
+- The moon opens **테마** (640×720). 색상 모드 (라이트 · 다크 · 시스템) at the top writes `appearance` in
+  Herdr's `settings.json` (시스템 removes it), the only place that choice lives; the whole window follows.
+  - **Slack 테마** tab: Slack's 28 themes in its four groups (단일 색상, 시력 보조 색상, 재미있고 새로움,
+    업데이트된 클래식), each a 135° two-color swatch drawn from the current mode's palette.
+  - **사용자 지정** tab: four colors as hex or with the macOS color picker (시스템 탐색, 선택된 항목,
+    현재 상태, 알림), 공유 (copies the colors), 가져오기 (pastes them) and a random suggestion.
+  - Checkboxes: 창 그라데이션, and 더 어두운 사이드바 (light mode, themes with brightness 4–6 only).
+  - A click applies at once; typing a color redraws the background 0.5s after the last key.
 
 **Conversation**
 - Entering an agent tab opens the conversation (waiting up to 20s for a new agent to start). 터미널
@@ -174,7 +176,12 @@ starts again from the left. It moves only while the agent works and the chat is 
   of disappearing and coming back with the thread link.
 - Losing the composer's focus within 60s of typing (a redraw, a toast) puts it back after 350ms, unless you
   clicked elsewhere, focused another field, left the app or opened a menu, palette or dialog. Each restore
-  is logged to `data/slack-chat/focus-restore.log` (last 50 lines).
+  is logged to `data/slack-chat/focus-restore.log` (last 50 lines). Clicking the composer and still
+  having no focus 0.4s later logs the app state (overlays, focused pane, why the last loss was not
+  restored) to `data/slack-chat/focus-lost.log`, at most once every 5s.
+- Agent names have fixed colors in dark / light: Claude `#d97757`, Codex sky blue `#5ab9e8` /
+  `#1d9bd1`, Gemini, Copilot, OpenCode and Amp their own. Other programs use their color, darkened or
+  lightened until it reads against the background. In light mode a dark program icon gets a light tile.
 - When the chat's drawing stops (Herdr's "This view could not be re-rendered"), the chat reloads itself
   after 2s, 5s, 15s and 45s while you look at it, then posts a notification whose click reloads once more.
   The count starts over after 10 quiet minutes.
@@ -259,7 +266,9 @@ starts again from the left. It moves only while the agent works and the chat is 
     file's last 2MB with `python3` into shared `slack.activityStopped`.
   - `newchannel.js`: folder search runs `find ~ -maxdepth 5`, pruning hidden folders (except
     `.config`), `node_modules`, `Library`, `*.app`, `*.photoslibrary` and build folders.
-  - `theme.js`, `themepanel.js`, `gradient.py`.
+  - `theme.js`, `themepanel.js`, `gradient.py` (a 320×200 PNG, stretched), and `slackpalettes.js`: the
+    20 palettes (12 shades each, light and dark) and the 28 themes (four roles, brightness 1–6,
+    sidebar inverted or not), taken from the Slack desktop app's theme code.
   - `chatview.js`, `presentation.js`, `backstage.js`, `identity.js`: switching chat ↔ terminal.
   - `layoutlock.js`: one queue for every layout change (chat ↔ terminal, panel). `panel.js` reads the
     layout again inside it, so starting a shell can't write back an old copy over the chat page.
@@ -311,11 +320,16 @@ starts again from the left. It moves only while the agent works and the chat is 
   - 새 worktree 생성 runs `git worktree add` in the chosen repository; a git link runs `git clone`.
   - Resuming types `claude … --resume <id>` / `codex resume <id>` into a recreated, idle shell.
   - No network access, apart from what Chat Plus does for Claude and Codex.
-- **Light and dark**: the whole window follows. In light, the window background is the theme's colors
-  mixed 86% with white (`windowColors` in `theme.js`), the bar, rail and sidebar use dark text and
-  dark-on-light glass (`glass(t)` in `parts.js`), and the card border turns dark. The selected
-  channel keeps the theme's selected color with white text. The layout file holds one background, so
-  the rail checks `isLight(theme())` every 0.3s and calls `applyBackground` again when it flips.
+- **Light and dark** follow Slack's rules (`themeColors(theme, mode)` in `theme.js`). There are three
+  modes: dark, light, and light with the darker sidebar (only when brightness > 3).
+  - The window gradient takes the primary and highlight1 palettes at a shade picked by mode and
+    brightness. A light theme with brightness 4–6 keeps dark chrome and rail with white text.
+  - Sidebar: white 90% in light, the primary palette's lightest shade at 11% when darker, `#101214` at
+    60% in dark. The selected channel, presence dot and badges each take their own shade, and text on
+    them is dark or white by brightness (`textOn`).
+  - Custom colors are placed on that shade scale by CIELAB lightness, close to Slack's HCT tones.
+  - The layout file holds one background, so the rail checks `isLight(theme())` every 0.3s and calls
+    `applyBackground` again when it flips.
   Text: `strong(t)` for the brightest text (`ansi15` in dark, `foreground` in light, where
   `ansi15` is a terminal grey), `t.muted`/`t.dim`, and `t.accent_foreground` on filled tiles and
   badges. `isLight(t)` reads the background's brightness; `slack-chat` and `slack-toast` keep their
@@ -401,7 +415,8 @@ starts again from the left. It moves only while the agent works and the chat is 
 - While Claude works:
   - A "N개의 댓글" link appears under its reply, with the current action glowing left to right.
   - Clicking the link opens the thread pane with the turn's tool runs.
-- The moon → 라군 turns the window to the Lagoon gradient and the current channel to `#2C7BB6`.
+- In dark mode, the moon → Lagoon turns the window to a `#003D61` → `#001A2D` gradient and the current
+  channel to `#036696`.
 - In light mode the whole window is light: a light tint of the theme behind a white card, dark text in
   the bar, rail and sidebar. Switching the system to dark repaints the window as before.
 - The pen with an empty folder and a first message adds a tab to #일반 named after the message.

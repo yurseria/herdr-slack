@@ -11,7 +11,7 @@ import {
 } from "herdr";
 import * as fs from "fs/promises";
 import { watchRender, reloadChat, markBooted } from "./recover.js";
-import { keepFocus } from "./focuskeep.js";
+import { keepFocus, noteClick } from "./focuskeep.js";
 import { Buffer } from "buffer";
 import { createHash } from "crypto";
 import { Transcript, parseAgyModel } from "./parse.js";
@@ -4227,7 +4227,13 @@ export default class Chat extends View {
     // The conversation sits in a centered column as wide as the message card.
     const side = 16;
     let lastDay = null; // the day of the last message drawn, for date dividers
-    const content = v_flex().id("content").absolute().left(0).right(0).top(this.contentH > 0 ? this.viewH - this.contentH + this.off : 0).px(side).py(24).gap(0)
+    // At the newest message (off 0) the column hangs from the bottom edge, so a taller composer or a line
+    // added at the end stays in view in the same frame, without waiting for the measured heights. Reading
+    // further up (or while a toggle or page step is being corrected) it is placed from the measured top.
+    const atBottom = this.off <= 0 && !this.anchorCard && !this.pgAdjust && !this.pg.step;
+    const content = v_flex().id("content").absolute().left(0).right(0)
+      .when(atBottom, (el) => el.bottom(0))
+      .when(!atBottom, (el) => el.top(this.contentH > 0 ? this.viewH - this.contentH + this.off : 0)).px(side).py(24).gap(0)
       .on_size_change((size, cx) => {
         if (size.height === this.contentH) { this.anchorCard = false; if (this.pg.step) this.pagingMeasured(cx); return; }
         // Position from the measured top, not the new bottom: height changes
@@ -4674,6 +4680,8 @@ export default class Chat extends View {
         .on_action("chat_menu_escape", (_e, cx) => this.menuKey({ keystroke: "escape" }, cx))
         .on_action("chat_menu_right", (_e, cx) => this.menuKey({ keystroke: "right" }, cx))
         .on_key_down((e, cx) => this.menuKey(e, cx))
+        // 눌렀는데 포커스가 안 잡히면 focus-lost.log 에 남긴다(focuskeep.js).
+        .on_mouse_down("left", (_e, cx) => noteClick(this, cx))
         .child(Textarea.new(this.input).w_full().px(16).pt(this.slackLook ? 10 : 14).pb(6).border_0().bg(settings().dark ? t.background : "#00000000").text_size(14).line_height("21px").text_color(t.foreground)
           .token((tk) => div().px(6).rounded(6).bg(t.selected).text_color(t.accent).font_medium().child(tk.token.label ?? tk.token.text)))
         )

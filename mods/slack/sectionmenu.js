@@ -1,5 +1,5 @@
 // 사이드바 팝업들. 채널 = 스페이스(본 체크아웃·worktree), 섹션 = 저장소(자동) 또는 사용자 섹션.
-//   channel-menu    채널 오른쪽 클릭: 섹션으로 이동 · 새 섹션 · 채널 이름 · 새 worktree · 스페이스 메뉴
+//   channel-menu    채널 오른쪽 클릭: 섹션으로 이동 · 새 섹션 · 채널 이름 · 새 worktree · 스페이스 메뉴 · 채널 닫기
 //   section-menu    섹션 머리 오른쪽 클릭: 이름·이모지 · 위/아래 · 새 섹션 · 새 worktree · 삭제
 //   workspace-menu  워크스페이스(레일 타일·사이드바 맨 위 이름): 이름 · 그림
 //   name-dialog     이름(+이모지) 입력. mode: new | rename | repo | workspace
@@ -40,6 +40,9 @@ function channelItems(spaceId, repoName) {
     space?.named && { id: "unname", text: "브랜치 이름으로 되돌리기", run: () => run("space.rename", { id: spaceId, name: "" }) },
     repoName && { id: "worktree", text: "새 worktree…", run: () => worktreeNew(spaceId) },
     { id: "space-menu", text: "스페이스 메뉴", run: () => openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: spaceId } } }) },
+    { sep: true },
+    // confirmed 없이 보내서 Herdr가 닫기 전에 확인 창을 띄운다(스페이스 메뉴의 Close와 같다).
+    { id: "close", text: "채널 닫기", danger: true, run: () => run("space.close", { id: spaceId }) },
   ].filter(Boolean);
 }
 
