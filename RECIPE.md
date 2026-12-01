@@ -109,8 +109,9 @@ starts again from the left. It moves only while the agent works and the chat is 
   text, with 채널로 이동 and 저장 취소. 채널로 이동 closes the list, opens that channel's session tab
   and scrolls the chat so the message's top sits near the top (found by its time and the start of its
   text; earlier log is read if needed). Only the message's page and one on each side are drawn. The
-  message is highlighted in the theme's `selected` pulled 45% toward gray for 2.5s, then darkens over
-  0.6s (60% toward `background`) and stays so while the 저장됨 pane is open; hovering keeps it. Going to any channel or tab closes the
+  message is highlighted for 2.5s in the theme's `selected` pulled 45% toward gray and then 60% toward
+  `background`, then fades over 0.6s to the sidebar's hover color laid on the chat background, and stays
+  so while the 저장됨 pane is open; hovering keeps it. Going to any channel or tab closes the
   list and brings the chat back.
 - 홈 shows channels, DM shows every agent (newest first). 내 활동 lists every session by when it last
   moved, newest first, under day headings (오늘, 어제, 11월 22일 일요일); a 읽지 않은 항목 chip filters to

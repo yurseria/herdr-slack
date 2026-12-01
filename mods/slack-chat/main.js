@@ -48,6 +48,13 @@ const softSelected = (t) => {
   const y = Math.round(0.299 * r + 0.587 * g + 0.114 * b).toString(16).padStart(2, "0");
   return mixRgb(t.selected, `#${y}${y}${y}`, 0.45);
 };
+// The Slack layout's sidebar hover (mods/slack/parts.js glass hover: white 9% on dark, #1d1c1d 6% on
+// light) laid over the chat background.
+const sidebarHover = (t) => {
+  const [r, g, b] = rgbHex(t.background);
+  const light = 0.299 * r + 0.587 * g + 0.114 * b > 128;
+  return light ? mixRgb(t.background, "#1d1c1d", 0x0f / 255) : mixRgb(t.background, "#ffffff", 0x17 / 255);
+};
 import { fileLink, previewKey, previewLayout } from "./preview.js";
 import { diffLines, diffGroups } from "./diff.js";
 import { compactSettings, toolSummary, summaryLine, commandPreview } from "./display.js";
@@ -1913,8 +1920,9 @@ export default class Chat extends View {
   flashColor(t) {
     const f = this.jumpFlash;
     if (!f) return null;
-    const bright = softSelected(t);
-    const dim = mixRgb(bright, t.background, 0.6);
+    // First the softened selection color darkened toward the background, then the sidebar's hover color.
+    const bright = mixRgb(softSelected(t), t.background, 0.6);
+    const dim = sidebarHover(t);
     const k = Math.min(1, Math.max(0, (Date.now() - f.at - FLASH_MS) / FADE_MS));
     return mixRgb(bright, dim, k);
   }
