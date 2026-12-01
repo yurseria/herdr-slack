@@ -21,7 +21,8 @@ const FILES = "files";
 const TERM_PREFIX = "panel-term-";
 const SAVED = "panel-saved";
 const TERM_PX = 560;
-const TERM_FONT = 12;                  // 패널 터미널만 작은 글자(다른 터미널은 Herdr 기본 14)
+const TERM_FONT = 12;
+const TERM_BORDER = { width: 1, color: "border" };                  // 패널 터미널만 작은 글자(다른 터미널은 Herdr 기본 14)
 const WIDTH_KEY = "slack.panelW";      // 터미널 탭으로 넓히기 전 폭(넓혀 있는 동안만 값이 있다)
 const TERMS_KEY = "slack.panelTerms";  // { 스페이스 id: 터미널 주소 }
 const BIG_KEY = "slack.bigPreview";    // 크게 보기 창의 overlay id
@@ -90,11 +91,12 @@ export async function openTerminalTab(space = activeSpace(), focus = true) {
     const widen = shared(WIDTH_KEY) == null;
     if (widen && st.width) setShared(WIDTH_KEY, st.width);
     const node = findNode(tree, id);
-    if (node?.content?.terminal !== address || node?.font_size !== TERM_FONT) {
+    if (node?.content?.terminal !== address || node?.font_size !== TERM_FONT || !node?.border) {
       const next = JSON.parse(JSON.stringify(tree));
       const stack = findNode(next, STACK);
       stack.children = stack.children.filter((c) => !c.id.startsWith(TERM_PREFIX) || (c.id !== id && alive(c.content?.terminal)));
-      stack.children.push({ id, type: "block", font_size: TERM_FONT, content: { terminal: address } });
+      // 파일 및 링크·미리보기 카드처럼 테두리와 둥근 모서리(10px)를 단다.
+      stack.children.push({ id, type: "block", font_size: TERM_FONT, border: TERM_BORDER, radius: 10, content: { terminal: address } });
       stack.active = id;
       const panel = findNode(next, PANEL);
       panel.hidden = false;

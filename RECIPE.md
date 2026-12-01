@@ -65,7 +65,8 @@ gradient from the top-left corner, `#9C0000` to `#070C52`.
     - 파일 및 링크 (368px): a 40px tab row (미리보기 · 파일, a maximize button in 미리보기, ×) over a
       stack of 미리보기 (markdown/text/diff viewer for links and files) and 파일 (the channel folder's
       tree, with a "바뀐 파일만 · N" toggle).
-    - 터미널 (560px): the channel's own shell in its folder, 12px text, no tab row.
+    - 터미널 (560px): the channel's own shell in its folder, 12px text, no tab row, in a 1px `border`
+      frame with radius 10 like the 파일 card.
 - **Notifications**: a 360×72 card at the top right of the chat column, under the tab row (left of an
   open thread pane).
 
@@ -104,8 +105,11 @@ starts again from the left. It moves only while the agent works and the chat is 
   head ("저장됨", "N개 항목") over full-width cards split by gray lines, newest saved first: avatar, the
   text's first two lines without markdown marks, `#channel · author · date` (time if today) and a
   filled bookmark that unsaves. Clicking one opens it in the right panel next to the list (tab row
-  hidden): "저장됨" and `#channel` over the author, time and full markdown text, with 채널로 이동 and
-  저장 취소. Going to any channel or tab closes the list and brings the chat back.
+  hidden; a bordered card like 파일): "저장됨" and `#channel` over the author, time and full markdown
+  text, with 채널로 이동 and 저장 취소. 채널로 이동 closes the list, opens that channel's session tab
+  and scrolls the chat so the message's top sits near the top, highlighted for 2.5s (found by its time
+  and the start of its text; earlier log is read if needed). Going to any channel or tab closes the
+  list and brings the chat back.
 - 홈 shows channels, DM shows every agent (newest first). 내 활동 lists every session by when it last
   moved, newest first, under day headings (오늘, 어제, 11월 22일 일요일); a 읽지 않은 항목 chip filters to
   the unread ones (blocked, or done and unseen). Like Slack's activity list, it widens the sidebar to

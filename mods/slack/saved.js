@@ -20,6 +20,7 @@ export const SAVED_KEY = "slack.saved";
 export const SAVED_OPEN_KEY = "slack.savedOpen";
 export const SAVED_MAIN_KEY = "slack.savedMain"; // { tab }: 저장됨이 본문을 차지한 동안, 그때의 탭
 const PAGE = "saved-page";
+const JUMP_KEY = "slack.chatJump";
 const HIDDEN_WHILE_SAVED = ["header", "conversation-view"];
 
 function findNode(node, id) {
@@ -154,10 +155,15 @@ export function renderSavedPage(_view, t) {
       .children(list.map((s, i) => savedCard(t, s, i, s.id === picked))));
 }
 
+// 그 채널(·세션 탭)로 가서 채팅을 그 메시지 위치로 스크롤한다(slack-chat 이 shared slack.chatJump 를 본다).
+// 같은 탭이면 탭이 바뀌지 않으므로 저장됨 목록을 직접 닫는다.
 function goToChannel(s) {
   const space = spaces().find((x) => x.id === s.space);
   const tab = space?.tabs?.find((x) => x.id === s.tab);
   if (!space) return notify({ title: "이 채널은 이미 닫혔어요", body: `#${s.spaceName ?? ""}`, level: "warning", timeout: 4000 });
+  const cut = s.id.lastIndexOf("#");
+  setShared(JUMP_KEY, { file: s.id.slice(0, cut), at: s.at ?? null, head: String(s.text ?? "").slice(0, 80), req: Date.now() });
+  if (savedMainOn()) hideSavedMain();
   run("space.select", { id: space.id });
   if (tab) run("tab.select", { id: tab.id });
 }
@@ -180,10 +186,10 @@ export function renderSavedPane(_view, t) {
       .text_size(18).text_color(t.muted).tooltip("닫기").hover((st) => st.bg(t.hover).text_color(strong(t)))
       .on_click(close).child("×"));
   if (!s) {
-    return v_flex().id("saved-pane").size_full().when(savedMainOn(), (el) => el.rounded_tr(CARD_RADIUS)).bg(t.background).child(head)
+    return v_flex().id("saved-pane").size_full().rounded(10).overflow_hidden().border_1().border_color(t.border).bg(t.background).child(head)
       .child(div().p(16).text_size(13).text_color(t.muted).child("저장됨 목록에서 메시지를 고르면 여기에 보여요."));
   }
-  return v_flex().id("saved-pane").size_full().when(savedMainOn(), (el) => el.rounded_tr(CARD_RADIUS)).bg(t.background).child(head)
+  return v_flex().id("saved-pane").size_full().rounded(10).overflow_hidden().border_1().border_color(t.border).bg(t.background).child(head)
     .child(v_flex().id("saved-pane-body").flex_1().min_h(0).overflow_y_scroll().px(16).py(14).gap(12)
       .child(h_flex().gap(10).items_start()
         .child(avatar(t, s, 36))

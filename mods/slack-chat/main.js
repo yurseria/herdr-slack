@@ -37,6 +37,7 @@ import { renderTable } from "./table-view.js";
 import { splitMarkdownTables } from "./table.js";
 import { sidebarVisible, hoverGeometry } from "./hover-diff.js";
 const SAVED_KEY = "slack.saved"; // the Slack layout's 저장됨 (mods/slack/saved.js)
+const JUMP_KEY = "slack.chatJump"; // 저장됨 → 채널로 이동: { file, at, head, req }
 import { fileLink, previewKey, previewLayout } from "./preview.js";
 import { diffLines, diffGroups } from "./diff.js";
 import { compactSettings, toolSummary, summaryLine, commandPreview } from "./display.js";
@@ -501,6 +502,7 @@ export default class Chat extends View {
       cx.timer.after(100, retry);
     }
     cx.timer.every(2000, (cx) => this.check(cx));
+    cx.timer.every(250, (cx) => this.checkJump(cx));
     this.check(cx);
     markBooted();
     watchRender(this, cx);
@@ -1826,6 +1828,56 @@ export default class Chat extends View {
       space: agent?.space ?? null, spaceName: agent?.space_name ?? null, tab: agent?.tab ?? null, tabName: agent?.tab_name ?? null,
       at: e.sentAt ?? null, savedAt: Date.now(),
     }, ...list].slice(0, 200));
+  }
+
+  // 저장됨 → 채널로 이동 (shared slack.chatJump): the copy showing that log scrolls to the saved message.
+  // It is found by its time and the start of its text (keys shift when earlier log is read); if it isn't
+  // loaded yet, earlier log is read until it is. The window is widened to include it, its rows are
+  // measured (body() records their heights while jumpTo is set), then `off` puts its top near the top
+  // of the chat and the message is highlighted for a moment. A request lapses after 15 s.
+  checkJump(cx) {
+    if (this.jumpTo) return this.settleJump(cx);
+    const j = shared(JUMP_KEY);
+    if (!j || j.req === this.jumpSeen || !this.slackLook || !this.file || j.file !== this.file) return;
+    if (Date.now() - j.req > 15000) { this.jumpSeen = j.req; return; }
+    if (!this.chatVisible() || this.searching) return;
+    this.shown();
+    const list = this.displayEntries ?? [];
+    const textOf = (e) => String((e.kind === "user" ? unwrapPasted(e.text) : e.text) ?? "");
+    const same = (e) => (e.kind === "assistant" || e.kind === "user") && textOf(e).startsWith(j.head ?? "");
+    let idx = list.findIndex((e) => same(e) && e.sentAt === j.at);
+    if (idx < 0) idx = list.findLastIndex(same);
+    if (idx < 0) {
+      if (this.truncated && !this.historyLoading) this.loadEarlier(cx);
+      return;
+    }
+    this.jumpSeen = j.req;
+    let hi = 1;
+    while (hi < 500 && mainStart(list, PAGE * (hi + 1)) > idx) hi++;
+    this.pg = { lo: 0, hi, base: null, step: null };
+    this.jumpTo = { key: list[idx].key, heights: new Map(), since: Date.now() };
+    this.off = Math.max(this.off, 25); // off the bottom: the column is placed from its measured top
+    cx.notify();
+  }
+
+  settleJump(cx) {
+    const J = this.jumpTo;
+    const order = this.jumpOrder ?? [];
+    const at = order.indexOf(J.key);
+    const late = Date.now() - J.since > 1500;
+    if (Date.now() - J.since > 5000) { this.jumpTo = null; return; }
+    if (at < 0 || this.contentH <= 0 || this.viewH <= 0 || this.pg.step) return;
+    let d = 24; // the content's bottom padding
+    for (let i = at; i < order.length; i++) {
+      const m = J.heights.get(order[i]);
+      if (!m && !late) return; // wait for every row below it to be measured
+      d += (m?.h ?? 60) + (i > at ? m?.gap ?? 10 : 0);
+    }
+    this.off = Math.max(0, Math.min(d + 16 - this.viewH, this.contentH - this.viewH));
+    this.jumpTo = null;
+    this.jumpFlash = J.key;
+    cx.timer.after(2500, (cx) => { if (this.jumpFlash === J.key) { this.jumpFlash = null; cx.notify(); } });
+    cx.notify();
   }
 
   // Slack: hovering a message darkens its row and floats a small icon toolbar at its top right.
@@ -4247,6 +4299,7 @@ export default class Chat extends View {
       if (reply?.kind === "assistant") { copyAtChange.set(shown[index].key, reply); deferCopy.add(reply.key); }
     }
     const rendered = withPending(shown, this.pending);
+    if (this.jumpTo) this.jumpOrder = rendered.map((e) => e.key);
     const lastRendered = rendered.at(-1);
     const streamMt = !lastRendered ? 0 : ["assistant", "tools", "thinking"].includes(lastRendered.kind) ? 8 : 18;
     // The conversation sits in a centered column as wide as the message card.
@@ -4302,7 +4355,9 @@ export default class Chat extends View {
         // A thread link hugs the message above it (Slack).
         // A new author's first row keeps the usual gap even when it is a thread link (an answer still being worked on).
         const gap = head ? 18 : entry.kind === "threadlink" ? 0 : completed ? 0 : tight ? 6 : 10;
-        return v_flex().w_full().mt(index ? gap : 0)
+        return v_flex().id(`mrow-${entry.key}`).w_full().mt(index ? gap : 0)
+          .when(Boolean(this.jumpTo), (el) => el.on_size_change((size) => { this.jumpTo?.heights.set(entry.key, { h: size.height, gap: index ? gap : 0 }); }))
+          .when(this.jumpFlash === entry.key, (el) => el.bg(t.selected).rounded(6))
           .when(Boolean(divider), (el) => el.child(divider))
           .child(this.slackLook && (entry.kind === "assistant" || entry.kind === "user") && entry.text ? this.slackHoverRow(entry, row, t) : row);
       })))
