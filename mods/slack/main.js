@@ -39,14 +39,14 @@ import { handleImageRequest } from "./spaceimage.js";
 import { trackActivity, fillFromLogs } from "./activity.js";
 import { renderPanelTabs, renderPreviewBar, syncPanel } from "./panel.js";
 import { checkUpdate, handleUpdate, renderUpdateDialog, START_DELAY_MS } from "./update.js";
-import { renderSavedPane } from "./saved.js";
+import { renderSavedPane, renderSavedPage, syncSavedMain } from "./saved.js";
 
 // 창 바탕(테마 색) 위에 그리는 부분: 바탕이 어두우면 글자를 흰색 계열로 쓴다(navTheme).
 const NAV_VIEWS = new Set(["topbar", "rail", "channels"]);
-const VIEWS = { topbar: renderTopbar, rail: renderRail, channels: renderChannels, header: renderHeader, paneltabs: renderPanelTabs, savedpane: renderSavedPane };
+const VIEWS = { topbar: renderTopbar, rail: renderRail, channels: renderChannels, header: renderHeader, paneltabs: renderPanelTabs, savedpane: renderSavedPane, savedpage: renderSavedPage };
 // herdr-app check 는 props 를 못 넘겨서 모든 부분을 나란히 그린다(크기는 레이아웃과 같게).
-const CHECK_SIZES = { topbar: [600, 40], rail: [70, 600], channels: [260, 600], dms: [260, 600], activity: [260, 600], saved: [260, 600], header: [600, HEADER_HEIGHT], paneltabs: [390, 40], savedpane: [368, 600] };
-const CHECK_VIEWS = { ...VIEWS, dms: (view, t) => renderChannels(view, t, "dms"), activity: (view, t) => renderChannels(view, t, "activity"), saved: (view, t) => renderChannels(view, t, "saved") };
+const CHECK_SIZES = { topbar: [600, 40], rail: [70, 600], channels: [260, 600], dms: [260, 600], activity: [260, 600], header: [600, HEADER_HEIGHT], paneltabs: [390, 40], savedpane: [368, 600], savedpage: [600, 600] };
+const CHECK_VIEWS = { ...VIEWS, dms: (view, t) => renderChannels(view, t, "dms"), activity: (view, t) => renderChannels(view, t, "activity") };
 // 오버레이로만 여는 부분(점검 화면에는 그리지 않는다).
 const POPUPS = { "space-menu": renderSpaceMenu, "profile-menu": renderProfileMenu, "profile-name": renderProfileName,
   "channel-menu": renderChannelMenu, "section-menu": renderSectionMenu, "name-dialog": renderNameDialog, "new-channel": renderNewChannel, "workspace-menu": renderWorkspaceMenu, "theme": renderThemePanel, "preview-bar": renderPreviewBar, "update-dialog": renderUpdateDialog };
@@ -99,7 +99,7 @@ export default class Slack extends View {
       });
     }
     // 머리줄은 채팅/터미널 보기와 오른쪽 패널(채널을 따라 셸 바꾸기, 폭 돌리기, 탭 줄 숨기기)을 맞춘다.
-    if (this.view === "header") cx.timer.every(SYNC_MS, (cx) => { syncView(this, cx); syncPanel(this, cx); });
+    if (this.view === "header") cx.timer.every(SYNC_MS, (cx) => { syncView(this, cx); syncPanel(this, cx); syncSavedMain(this); });
     if (this.view === "paneltabs") cx.timer.every(SYNC_MS, (cx) => cx.notify());
     // 사이드바가 채널(스페이스)을 저장소별로 묶으려면 폴더마다 git 저장소를 알아야 한다.
     if (this.view === "channels") {
@@ -108,7 +108,7 @@ export default class Slack extends View {
     }
   }
 
-  // '내 활동'과 '저장됨'은 슬랙처럼 사이드바를 넓게 쓴다. 들어갈 때 지금 폭을 적어 두고 넓히며, 나가면 적어 둔 폭으로 돌린다.
+  // '내 활동'은 슬랙처럼 사이드바를 넓게 쓴다. 들어갈 때 지금 폭을 적어 두고 넓히며, 나가면 적어 둔 폭으로 돌린다.
   // (레이아웃 클릭 상태에 남는 폭이라, 앱을 다시 켜도 shared 에 적어 둔 값으로 되돌릴 수 있다.)
   fitSidebar() {
     const mode = sidebarView(shared);
@@ -118,7 +118,7 @@ export default class Slack extends View {
     const node = findNode(layout(), "sidebar");
     const now = node?.size?.px;
     const saved = shared(SIDEBAR_WIDTH_KEY);
-    if (mode === "activity" || mode === "saved") {
+    if (mode === "activity") {
       if (now && now !== ACTIVITY_SIDEBAR_PX) setShared(SIDEBAR_WIDTH_KEY, now);
       if (now !== ACTIVITY_SIDEBAR_PX) run("layout.resize", { id: "sidebar", px: ACTIVITY_SIDEBAR_PX });
     } else if (was !== undefined || now === ACTIVITY_SIDEBAR_PX) {

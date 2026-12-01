@@ -1,18 +1,77 @@
 // '저장됨'(슬랙처럼): 채팅 메시지 도구 막대의 책갈피로 저장한 메시지. slack-chat 이 shared slack.saved 에 적는다.
-//   목록  사이드바 '저장됨' 화면(내 활동처럼 넓게): 아바타 · 본문 앞 두 줄 · #채널 · 작성자 · 날짜, 최근 저장 먼저
+//   목록  사이드바 빠른 메뉴 '저장됨'을 누르면 본문 영역(채널 머리줄 + 채팅 자리)에 saved-page 블록을 보인다:
+//         아바타 · 본문 앞 두 줄 · #채널 · 작성자 · 날짜, 최근 저장 먼저. 사이드바는 그대로 두고 '저장됨'만 고른 표시.
+//         다른 채널·탭으로 가면(또는 채널을 누르면) 닫고 채팅으로 돌아온다(머리줄 블록이 지켜본다).
 //   보기  항목을 누르면 오른쪽 패널(panel-saved 블록)에 전체 본문 · 채널로 이동 · 저장 취소
 // 항목: { id, kind: "user" | "assistant", text, author, program, space, spaceName, tab, tabName, at, savedAt }
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { shared, setShared, spaces, run, notify } from "herdr";
+import { shared, setShared, spaces, run, notify, layout } from "herdr";
 import { icon, strong, programAvatar } from "./parts.js";
 import { timeLabel } from "./activity.js";
 import { profile } from "./spaceimage.js";
 import { themeColors, textOn } from "./theme.js";
 import { openSavedPane, hidePanel } from "./panel.js";
+import { herdr } from "./backstage.js";
+import { withLayout, layoutBusy } from "./layoutlock.js";
+import { activeTab } from "./chatview.js";
 
 export const SAVED_KEY = "slack.saved";
 export const SAVED_OPEN_KEY = "slack.savedOpen";
+export const SAVED_MAIN_KEY = "slack.savedMain"; // { tab }: 저장됨이 본문을 차지한 동안, 그때의 탭
+const PAGE = "saved-page";
+const HIDDEN_WHILE_SAVED = ["header", "conversation-view"];
+
+function findNode(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = findNode(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+export const savedMainOn = () => Boolean(shared(SAVED_MAIN_KEY));
+
+// 본문에 저장됨 목록: 머리줄과 채팅 스택을 숨기고 saved-page 블록을 보인다(없으면 work-body 맨 앞, 채팅 자리에 넣는다).
+// 오른쪽 패널은 work-body 의 형제로 남아 목록 옆에 그대로 열린다.
+export function showSavedMain() {
+  setShared(SAVED_MAIN_KEY, { tab: activeTab()?.id ?? null });
+  return withLayout(async () => {
+    const tree = layout();
+    if (!findNode(tree, PAGE)) {
+      const next = JSON.parse(JSON.stringify(tree));
+      const body = findNode(next, "work-body");
+      if (!body) throw new Error("Slack 레이아웃이 아니에요");
+      body.children.unshift({ id: PAGE, type: "block", content: { mod: "slack", props: { view: "savedpage" } } });
+      for (const id of HIDDEN_WHILE_SAVED) { const n = findNode(next, id); if (n) n.hidden = true; }
+      await herdr("layout.set", { layout: next });
+      return;
+    }
+    for (const id of HIDDEN_WHILE_SAVED) await herdr("layout.hide", { id });
+    await herdr("layout.show", { id: PAGE });
+  }).catch((error) => notify({ title: "저장됨을 열지 못했어요", body: String(error?.message ?? error), level: "error" }));
+}
+
+export function hideSavedMain() {
+  setShared(SAVED_MAIN_KEY, null);
+  return withLayout(async () => {
+    const tree = layout();
+    if (findNode(tree, PAGE) && !findNode(tree, PAGE).hidden) await herdr("layout.hide", { id: PAGE });
+    for (const id of HIDDEN_WHILE_SAVED) if (findNode(tree, id)?.hidden) await herdr("layout.show", { id });
+  }).catch(() => {});
+}
+
+// 머리줄 블록이 300ms 마다 부른다: 저장됨을 연 뒤 탭이 바뀌면 닫는다. 꺼졌는데 블록이 보이면(앱 재시작 등) 맞춘다.
+export function syncSavedMain(view) {
+  if (view.savedBusy || layoutBusy()) return;
+  const on = shared(SAVED_MAIN_KEY);
+  const page = findNode(layout(), PAGE);
+  const stale = on ? (activeTab()?.id ?? null) !== on.tab : Boolean(page && !page.hidden);
+  if (!stale) return;
+  view.savedBusy = true;
+  hideSavedMain().finally(() => { view.savedBusy = false; });
+}
 export const savedItems = () => shared(SAVED_KEY) ?? [];
 const openItem = () => savedItems().find((s) => s.id === shared(SAVED_OPEN_KEY)) ?? null;
 
@@ -57,7 +116,7 @@ function savedCard(t, s, i, picked) {
   const pick = picked ? themeColors().item : null;
   const ink = pick ? textOn(pick) : null;
   const lines = preview(s.text);
-  return h_flex().id(`saved-${i}`).flex_none().pl(18).pr(14).py(12).gap(10).items_start().cursor_pointer()
+  return h_flex().id(`saved-${i}`).flex_none().pl(20).pr(16).py(12).gap(10).items_start().cursor_pointer()
     .border_b_1().border_color(t.border)
     .when(picked, (el) => el.bg(pick))
     .when(!picked, (el) => el.hover((st) => st.bg(t.hover)))
@@ -79,17 +138,18 @@ function savedCard(t, s, i, picked) {
       .child(icon("ri-bookmark-fill", 16)));
 }
 
-// 사이드바 '저장됨' 화면. head 는 사이드바 머리(channels.js 의 header).
-export function savedList(t, head) {
+// 본문 영역의 저장됨(saved-page 블록): 49px 머리 + 목록.
+export function renderSavedPage(_view, t) {
   const list = savedItems();
   const picked = shared(SAVED_OPEN_KEY);
-  return v_flex().size_full()
-    .child(head)
-    .child(div().px(18).pb(8).flex_none().text_size(13).text_color(t.muted).child(list.length ? `${list.length}개 항목` : ""))
+  return v_flex().id("saved-page").size_full().bg(t.background)
+    .child(h_flex().id("saved-page-head").h(49).flex_none().px(20).gap(10).items_center().border_b_1().border_color(t.border)
+      .child(div().flex_none().text_size(18).font_bold().text_color(strong(t)).child("저장됨"))
+      .child(div().flex_none().text_size(13).text_color(t.muted).child(list.length ? `${list.length}개 항목` : ""))
+      .child(div().flex_1()))
     .child(v_flex().id("saved-list").flex_1().min_h(0).pb(16).overflow_y_scroll()
-      .when(list.length === 0, (el) => el.child(div().px(18).py(8).text_size(13).text_color(t.muted)
+      .when(list.length === 0, (el) => el.child(div().px(20).py(16).text_size(14).text_color(t.muted)
         .child("저장한 메시지가 없어요. 채팅에서 메시지에 마우스를 올리고 책갈피를 누르면 여기에 모여요.")))
-      .when(list.length > 0, (el) => el.child(div().h(1).flex_none().bg(t.border)))
       .children(list.map((s, i) => savedCard(t, s, i, s.id === picked))));
 }
 

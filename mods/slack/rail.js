@@ -82,7 +82,7 @@ export function renderRail(view, t) {
   return v_flex().id("rail").size_full().pt(4).pb(14).items_center()
     .child(workspaceTile(view, t))
     .child(v_flex().flex_none().pt(16).gap(16).items_center()
-      .child(navButton(t, "home", "ph-house-line", "홈", current === "home" || current === "saved", 0, go("home")))
+      .child(navButton(t, "home", "ph-house-line", "홈", current === "home", 0, go("home")))
       .child(navButton(t, "dms", "ph-chats-circle", "DM", current === "dms", 0, go("dms")))
       .child(navButton(t, "activity", "ph-bell", "내 활동", current === "activity", attention, go("activity")))
       .child(navButton(t, "files", "ph-files", "파일", panelButtonOn("files"), 0, () => togglePanel("files")))
