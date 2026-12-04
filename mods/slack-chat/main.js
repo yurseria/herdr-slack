@@ -3327,7 +3327,7 @@ export default class Chat extends View {
     this.input.set_value("");
     try { if (this.draftKey) localStorage.removeItem(this.draftKey); } catch {} // sent: nothing to restore
     this.attach = [];
-    this.off = 0;
+    this.toLatest(); // what you send shows at the bottom, even when you were reading further up
     // Regular messages wait for a free turn; commands retain their immediate behavior.
     if (!/^[\/!]/.test(text) && context.scope) {
       const direct = this.outbox.canSendDirect(context);
@@ -3672,9 +3672,18 @@ export default class Chat extends View {
   }
 
   // "↓ Latest": straight back to the newest two pages.
-  jumpToLatest(cx) {
+  // Back to the newest message: the last pages, scrolled to the bottom, with no jump or page step pending.
+  toLatest() {
     this.resetPaging();
+    this.jumpTo = null;
+    this.anchorCard = false;
+    this.pgAdjust = false;
+    this.earlier = false;
     this.off = 0;
+  }
+
+  jumpToLatest(cx) {
+    this.toLatest();
     cx.notify();
   }
 
