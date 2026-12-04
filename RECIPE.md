@@ -306,7 +306,9 @@ starts again from the left. It moves only while the agent works and the chat is 
     `seq` also rises when a finished agent is merely looked at (done → idle) or reconnects, and that is not activity; sessions with no time yet take the tab's `changed_at`, else the last row time
     the Flockbook sidecar reads from their log. When the sidecar finds no log (some Codex sessions), it reads
     the last 256 KB of the rollout file slack-chat recorded in shared `chat.bindings` (key `[tab, pane, address]`)
-    for the last user or assistant message's time and text. Filter in shared `slack.activityUnread`. The last
+    for the last user or assistant message's time and text. Logs are read again 5 s after each `seq` change
+    (the agent may not have written the new turn yet) and every 30 s while working; a working agent's time
+    never moves back to an older log row. Filter in shared `slack.activityUnread`. The last
     message per agent is read the same way when its `seq` changes, into shared `slack.activityLast`,
     using its own sidecar cache (`data/slack/flockbook-activity-cache.json`); its last row time
     replaces the recorded time. Stopped sessions (from `slack.resume`) are read straight from the log

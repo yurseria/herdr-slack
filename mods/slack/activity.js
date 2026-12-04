@@ -28,7 +28,7 @@ export function trackActivity() {
       // seq 는 일을 하지 않아도 오른다(끝난 것을 보기만 해서 done → idle, 다시 연결돼 상태를 또 알림).
       // 그래서 일하는 중 · 입력 필요 · 끝남으로 바뀌었거나, 일하다 멈췄을 때만 '지금 활동'으로 본다.
       const moved = a.status !== "idle" ? a.status !== old.st || a.status === "working" : old.st === "working";
-      next[a.address] = { ...old, at: moved ? Date.now() : old.at, seq: a.seq, st: a.status };
+      next[a.address] = { ...old, at: moved ? Date.now() : old.at, seq: a.seq, st: a.status, seqAt: Date.now() };
       changed = true;
     } else next[a.address] = old;
   }
@@ -80,6 +80,8 @@ export function groupByDay(list, now = Date.now()) {
 //     (말을 보내거나 답이 끝나면 에이전트 상태가 바뀌어 seq 가 오른다). v 는 저장 형식이 바뀌면 다시 읽게 한다.
 export const LAST_PROMPT_KEY = "slack.activityLast";
 const LAST_VERSION = 5;
+const SETTLE_MS = 5000;
+const WORKING_READ_MS = 30000;
 const asked = new Set();
 let busy = false;
 
@@ -131,9 +133,14 @@ export async function fillFromLogs() {
     const live = agents().filter((a) => !a.address.includes("/"));
     const needsAt = (a) => !asked.has(a.address) && (shared(ACTIVITY_KEY) ?? {})[a.address]
       && (shared(ACTIVITY_KEY) ?? {})[a.address].at == null;
+    // 상태가 바뀐 바로 그 순간에는 에이전트가 새 메시지를 아직 로그에 쓰기 전일 수 있다. 그래서 바뀐 뒤
+    // SETTLE_MS 가 지나서 한 번 더 읽고, 일하는 동안에는 WORKING_READ_MS 마다 다시 읽는다.
     const needsPrompt = (a) => {
       const saved = (shared(LAST_PROMPT_KEY) ?? {})[a.address];
-      return saved?.seq !== a.seq || saved?.v !== LAST_VERSION;
+      if (saved?.seq !== a.seq || saved?.v !== LAST_VERSION) return true;
+      const readAt = saved?.readAt ?? 0;
+      const seqAt = (shared(ACTIVITY_KEY) ?? {})[a.address]?.seqAt ?? 0;
+      return readAt < seqAt + SETTLE_MS || (a.status === "working" && Date.now() - readAt > WORKING_READ_MS);
     };
     for (const a of live.filter((x) => needsAt(x) || needsPrompt(x))) {
       const wantAt = needsAt(a);
@@ -159,14 +166,17 @@ export async function fillFromLogs() {
       }
       const saved = shared(ACTIVITY_KEY) ?? {};
       // 시각은 대화 로그의 마지막 행으로 맞춘다: 재시작 뒤 이어 붙인 순간이 '방금 활동'으로 찍히지 않게.
-      if (last != null && saved[a.address] && saved[a.address].at !== last) {
-        setShared(ACTIVITY_KEY, { ...saved, [a.address]: { ...saved[a.address], at: last } });
+      // 일하는 중이면 로그가 아직 따라오지 못했을 수 있으니 시각을 뒤로 돌리지 않는다.
+      const at = last == null || !saved[a.address] ? null
+        : a.status === "working" ? Math.max(saved[a.address].at ?? 0, last) : last;
+      if (at != null && saved[a.address].at !== at) {
+        setShared(ACTIVITY_KEY, { ...saved, [a.address]: { ...saved[a.address], at } });
       }
       // 사라진 에이전트의 것은 지우고, 이 에이전트의 것을 적는다(로그를 못 읽어도 seq 는 적어 다시 묻지 않게).
       const alive = new Set(agents().map((x) => x.address));
       const prompts = Object.fromEntries(Object.entries(shared(LAST_PROMPT_KEY) ?? {}).filter(([k]) => alive.has(k)));
       const text = prompt ?? (prompts[a.address]?.text ?? "");
-      setShared(LAST_PROMPT_KEY, { ...prompts, [a.address]: { text, seq: a.seq, v: LAST_VERSION } });
+      setShared(LAST_PROMPT_KEY, { ...prompts, [a.address]: { text, seq: a.seq, v: LAST_VERSION, readAt: Date.now() } });
     }
   } finally {
     busy = false;
