@@ -79,7 +79,7 @@ export function groupByDay(list, now = Date.now()) {
 //     내 말이면 "나: " 를 붙인다(슬랙 DM 미리보기처럼). seq 가 그대로면 다시 묻지 않는다
 //     (말을 보내거나 답이 끝나면 에이전트 상태가 바뀌어 seq 가 오른다). v 는 저장 형식이 바뀌면 다시 읽게 한다.
 export const LAST_PROMPT_KEY = "slack.activityLast";
-const LAST_VERSION = 4;
+const LAST_VERSION = 5;
 const asked = new Set();
 let busy = false;
 
@@ -91,6 +91,35 @@ function promptLine(text) {
 }
 
 export const lastPrompt = (a) => (shared(LAST_PROMPT_KEY) ?? {})[a.address]?.text ?? "";
+
+// 채팅(slack-chat)이 Codex 세션마다 찾아 둔 로그 파일: shared "chat.bindings" { ["[tab, pane, address]"]: { file } }.
+function codexLogOf(address) {
+  for (const [key, b] of Object.entries(shared("chat.bindings") ?? {})) {
+    let parts; try { parts = JSON.parse(key); } catch { continue; }
+    if (parts?.[2] === address && b?.file) return b.file;
+  }
+  return null;
+}
+
+// Codex 로그(rollout-*.jsonl)의 끝 256KB에서 마지막 user · assistant 메시지의 시각과 글. 로그는 수백 MB가 되므로 끝만 읽는다.
+async function codexTail(address) {
+  const file = codexLogOf(address);
+  if (!file) return null;
+  const r = await exec("tail", ["-c", "262144", file], { timeout: 5000 }).catch(() => null);
+  if (r?.code !== 0) return null;
+  const lines = String(r.stdout ?? "").split("\n").slice(1); // 첫 줄은 잘렸을 수 있다
+  for (let i = lines.length - 1; i >= 0; i--) {
+    let o; try { o = JSON.parse(lines[i]); } catch { continue; }
+    const p = o?.payload;
+    if (o?.type !== "response_item" || p?.type !== "message" || !["user", "assistant"].includes(p.role)) continue;
+    const text = (p.content ?? []).map((c) => c?.text ?? "").join(" ").trim();
+    // Codex 가 user 로 넣는 환경 · 지시 블록은 내 말이 아니다.
+    if (!text || (p.role === "user" && /^<(environment_context|user_instructions|turn_aborted)/.test(text))) continue;
+    const at = Date.parse(o.timestamp);
+    return { at: Number.isFinite(at) ? at : null, text: p.role === "user" ? `나: ${promptLine(text)}` : promptLine(text) };
+  }
+  return null;
+}
 
 export async function fillFromLogs() {
   if (busy) return;
@@ -122,6 +151,11 @@ export async function fillFromLogs() {
         if ((o.k === "user" || o.k === "assistant") && String(o.text ?? "").trim()) {
           prompt = o.k === "user" ? `나: ${promptLine(o.text)}` : promptLine(o.text);
         }
+      }
+      // 사이드카가 로그를 못 찾았으면(Codex 세션 일부) 채팅이 찾아 둔 로그 파일 끝을 직접 읽는다.
+      if (last == null && prompt == null) {
+        const tail = await codexTail(a.address);
+        if (tail) { last = tail.at; prompt = tail.text; }
       }
       const saved = shared(ACTIVITY_KEY) ?? {};
       // 시각은 대화 로그의 마지막 행으로 맞춘다: 재시작 뒤 이어 붙인 순간이 '방금 활동'으로 찍히지 않게.
