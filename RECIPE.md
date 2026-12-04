@@ -302,7 +302,8 @@ starts again from the left. It moves only while the agent works and the chat is 
     `version.json` (`version`, `date`, `notes`, and `history`: every release newest first, at most 30).
   - `.github/workflows/release.yml` with `.github/scripts/`: versioning and notes on push to `release`.
   - `activity.js`: 내 활동. The rail records when each agent's `seq` rises (shared
-    `slack.activityAt`); sessions with no time yet take the tab's `changed_at`, else the last row time
+    `slack.activityAt`), but only when its status turns to working, blocked or done, or it stops working:
+    `seq` also rises when a finished agent is merely looked at (done → idle) or reconnects, and that is not activity; sessions with no time yet take the tab's `changed_at`, else the last row time
     the Flockbook sidecar reads from their log. Filter in shared `slack.activityUnread`. The last
     message per agent is read the same way when its `seq` changes, into shared `slack.activityLast`,
     using its own sidecar cache (`data/slack/flockbook-activity-cache.json`); its last row time

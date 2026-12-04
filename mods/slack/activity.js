@@ -1,5 +1,6 @@
 // '내 활동': 내가 작업한 세션(에이전트)을 마지막으로 움직인 시각의 역순으로, 날짜별로 묶어 보인다(슬랙처럼).
-//   shared "slack.activityAt"  { [terminal address]: { at: ms, seq } }   마지막으로 바뀐 때(seq 가 오르면 지금)
+//   shared "slack.activityAt"  { [terminal address]: { at: ms, seq, st } }   마지막으로 움직인 때와 그때 상태
+//     seq 가 오르고 상태가 일한 쪽으로 바뀌었을 때만 지금으로 적는다(보기만 한 것은 활동이 아니다)
 //   shared "slack.activityUnread"  true 면 읽지 않은 것(입력 필요 · 끝났는데 안 본 것)만
 // Herdr 는 에이전트가 언제 바뀌었는지 시각으로 주지 않아서, 레일이 seq 가 오르는 것을 보고 적어 둔다.
 // 처음 보는 에이전트는 그 탭의 changed_at(없으면 working_since)으로 시작한다. 둘 다 없으면(앱을 켠 뒤 한 번도
@@ -21,10 +22,13 @@ export function trackActivity() {
     const old = saved[a.address];
     if (!old) {
       const tab = tabs.get(a.tab);
-      next[a.address] = { at: tab?.changed_at ?? tab?.working_since ?? null, seq: a.seq };
+      next[a.address] = { at: tab?.changed_at ?? tab?.working_since ?? null, seq: a.seq, st: a.status };
       changed = true;
     } else if (a.seq > old.seq) {
-      next[a.address] = { at: Date.now(), seq: a.seq };
+      // seq 는 일을 하지 않아도 오른다(끝난 것을 보기만 해서 done → idle, 다시 연결돼 상태를 또 알림).
+      // 그래서 일하는 중 · 입력 필요 · 끝남으로 바뀌었거나, 일하다 멈췄을 때만 '지금 활동'으로 본다.
+      const moved = a.status !== "idle" ? a.status !== old.st || a.status === "working" : old.st === "working";
+      next[a.address] = { ...old, at: moved ? Date.now() : old.at, seq: a.seq, st: a.status };
       changed = true;
     } else next[a.address] = old;
   }
