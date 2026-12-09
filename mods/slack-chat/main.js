@@ -2209,7 +2209,9 @@ export default class Chat extends View {
         this.panelKeys(...choose(q.selected, customIdx));
         await sleep(cx, 80);
       }
-      await hc(["send", this.term, text]);
+      // --force: the agent is blocked on this very question, and hc send refuses a blocked terminal
+      // without it, so the reply was never typed and the question stayed put.
+      await hc(["send", "--force", this.term, text]);
       if (!P) { this.screenSeq++; this.screen = this.idleAsk = null; this.syncAsking?.(); }
       cx.notify();
     });
