@@ -3079,14 +3079,14 @@ export default class Chat extends View {
                 else if (this.outboxHovered === item.id) this.outboxHovered = null;
                 cx.notify();
               })
-              .child(v_flex().flex_1().min_w(0).items_end().gap(4)
-                .when(Boolean(item.text), row => row.child(div().text_right().text_size(13).child(item.text)))
-                .when(item.attachments.length > 0, row => row.child(h_flex().gap(6).flex_wrap().justify_end()
+              .child(v_flex().flex_1().min_w(0).items_start().gap(4)
+                .when(Boolean(item.text), row => row.child(div().w_full().text_size(13).child(item.text)))
+                .when(item.attachments.length > 0, row => row.child(h_flex().gap(6).flex_wrap()
                   .children(item.attachments.map(file => file.image ? this.img(file.image.ref, t, 96, 64)
                     : div().text_size(11).text_color(t.muted).child(file.name)))))
                 .when(paused || item.state === "sending" || (isTui && outboxItems.length > 0), row => row.child(div().text_size(11).text_color(t.dim)
                   .child(paused ? "Paused · different session" : item.state === "sending" ? "Sending…" : "Queued in TUI")))
-                .when(Boolean(item.error), row => row.child(div().text_right().text_size(11).text_color(t.blocked).child(item.error))))
+                .when(Boolean(item.error), row => row.child(div().text_size(11).text_color(t.blocked).child(item.error))))
               // Reserve the action gutter so hover never reflows the message.
               .child(h_flex().w(90).h(18).flex_none().gap(4).items_center().justify_end()
                 .when(hovered && item.state !== "sending", row => row
