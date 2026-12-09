@@ -2218,7 +2218,7 @@ export default class Chat extends View {
       await hc(["send", "--force", this.term, text]);
       // In a multi-select that ticks the row and moves to "Next"; Enter there goes on to the next question.
       if (customIdx >= 0 && q.multi) { await sleep(cx, 150); this.panelKeys("enter"); }
-      if (!P) { this.screenSeq++; this.screen = this.idleAsk = null; this.syncAsking?.(); }
+      if (!P) { this.screen = this.idleAsk = null; this.syncAsking?.(); this.rereadScreen(cx, 350); }
       cx.notify();
     });
   }
@@ -4628,15 +4628,19 @@ export default class Chat extends View {
     const fits = (q) => (q.options?.length ?? 0) > 0 && (!menu || (menu.options.length >= q.options.length
       && q.options.every((o, i) => norm(menu.options[i]).startsWith(norm(o.label)))
       && (!tail || norm(q.question).includes(tail))));
-    const qi = entry.questions.findIndex(fits);
+    let qi = entry.questions.findIndex(fits);
+    // Right after an answer the screen is read again; until then every question "fits", so stay on
+    // the one just answered instead of showing the first (3 → 1 → 3).
+    if (!menu && this.lastAsk?.key === entry.key) qi = this.lastAsk.qi;
+    else if (menu && qi >= 0) this.lastAsk = { key: entry.key, qi };
     return qi < 0 ? null : { entry, qi, q: entry.questions[qi], menu };
   }
 
   // Read the screen again soon: a selection moved in the terminal shows there, not in the log.
-  rereadScreen(cx) {
+  rereadScreen(cx, ms = 150) {
     const seq = ++this.screenSeq;
     cx.spawn(async (cx) => {
-      await sleep(cx, 150);
+      await sleep(cx, ms);
       const r = await hc(["read", this.term, "--lines", "60"]).catch(() => null);
       if (seq !== this.screenSeq || !r) return;
       this.screen = r.stdout.replace(/\s+$/, "");
@@ -4669,7 +4673,8 @@ export default class Chat extends View {
       this.rereadScreen(cx);
       cx.notify();
     };
-    const answered = (cx) => { this.askPick = null; this.screenSeq++; this.screen = this.idleAsk = null; this.syncAsking?.(); cx.notify(); };
+    // The next question shows in a moment, not at the next 2 s check.
+    const answered = (cx) => { this.askPick = null; this.screen = this.idleAsk = null; this.syncAsking?.(); this.rereadScreen(cx, 350); cx.notify(); };
     const send = (_e, cx) => {
       const typed = custom >= 0 ? this.promptInput.value().trim() : "";
       if (typed) { this.promptInput.set_value(""); this.submitCustomPrompt(typed, cx); return answered(cx); }
