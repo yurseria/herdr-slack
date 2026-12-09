@@ -73,6 +73,7 @@ const ASK_FIRST = "Answer the question above first.";
 const ASK_DISMISS_MS = 500;
 
 const CACHE = "data/chat";
+const LOADING_H = 24; // the "Loading earlier history…" line
 // The chat draws a window of two pages of PAGE messages (Slack-style virtual paging). Pages count from the
 // newest: page 0 is the newest PAGE, page 1 the PAGE before it, and so on. At the bottom the window is
 // pages 1+0. Scrolling into the top page loads the page above it and drops the bottom one (CD → BC → AB);
@@ -3706,6 +3707,61 @@ export default class Chat extends View {
     this.off = Math.max(0, Math.min(this.off, Math.max(0, this.contentH - this.viewH)));
   }
 
+  // Reading earlier messages, what the reader sees must stay put whatever changes around it: a row
+  // above growing late (its Markdown or an image laid out a frame after it appeared, a page added
+  // above), a row removed, a gap changed. The anchor is the first row in view, found from the last
+  // frame's measured rows whenever the reader moved. A change below the anchor (or in it) moves `off`
+  // with it; a change above it doesn't. The content's size callback adds every change to `off`, and
+  // the changes above the anchor are taken back here and in rowSized, so the order of the size
+  // callbacks doesn't matter. Without an anchor (a row not measured yet) the old rule stays.
+  anchorRows(order, gaps, loading) {
+    const prev = this.rowOrder ?? [];
+    this.rowH ??= new Map();
+    if (this.off !== this.anchorOff || !prev.includes(this.anchorKey)) {
+      this.anchorOff = this.off;
+      this.anchorKey = null;
+      const viewTop = this.contentH - this.off - this.viewH;
+      let y = 24 + (this.rowLoading ? LOADING_H : 0);
+      for (const k of prev) {
+        const h = this.rowH.get(k);
+        if (h == null) { this.anchorKey = null; break; }
+        y += (this.rowGap?.get(k) ?? 0) + h;
+        this.anchorKey = k;
+        if (y > viewTop) break;
+      }
+    }
+    const anchored = (this.off > 0 || this.anchorCard || this.pgAdjust) && this.contentH > 0 && this.viewH > 0;
+    const before = prev.indexOf(this.anchorKey);
+    const now = order.indexOf(this.anchorKey);
+    this.ledger = anchored && before >= 0 && now >= 0;
+    if (this.ledger) {
+      const kept = new Set(order);
+      // Removed above the anchor: the content shrinks there, not below.
+      prev.forEach((k, i) => { if (i < before && !kept.has(k)) this.off += (this.rowH.get(k) ?? 0) + (this.rowGap?.get(k) ?? 0); });
+      // A gap changed above the anchor's top (its own gap included).
+      order.forEach((k, i) => { if (i <= now && this.rowGap?.has(k)) this.off += this.rowGap.get(k) - gaps.get(k); });
+      if (loading !== Boolean(this.rowLoading)) this.off += loading ? -LOADING_H : LOADING_H;
+      this.anchorOff = this.off;
+    }
+    const kept = new Set(order);
+    for (const k of prev) if (!kept.has(k)) this.rowH.delete(k);
+    this.rowOrder = order;
+    this.rowGap = gaps;
+    this.rowIndex = new Map(order.map((k, i) => [k, i]));
+    this.anchorIdx = now;
+    this.rowLoading = loading;
+  }
+
+  // A row's measured height. Its change above the anchor gives back what the content's callback took.
+  rowSized(key, h, cx) {
+    this.rowH ??= new Map();
+    const old = this.rowH.get(key) ?? 0;
+    this.rowH.set(key, h);
+    if (!this.ledger || h === old) return;
+    const i = this.rowIndex?.get(key);
+    if (i != null && i < this.anchorIdx) { this.off -= h - old; this.anchorOff = this.off; cx.notify(); }
+  }
+
   // ---- drawing ----
 
   chip(id, label, selected, action, t) {
@@ -4380,30 +4436,9 @@ export default class Chat extends View {
     // At the newest message (off 0) the column hangs from the bottom edge, so a taller composer or a line
     // added at the end stays in view in the same frame, without waiting for the measured heights. Reading
     // further up (or while a toggle or page step is being corrected) it is placed from the measured top.
-    const atBottom = this.off <= 0 && !this.anchorCard && !this.pgAdjust && !this.pg.step;
-    const content = v_flex().id("content").absolute().left(0).right(0)
-      .when(atBottom, (el) => el.bottom(0))
-      .when(!atBottom, (el) => el.top(this.contentH > 0 ? this.viewH - this.contentH + this.off : 0)).px(side).py(24).gap(0)
-      .on_size_change((size, cx) => {
-        if (size.height === this.contentH) { this.anchorCard = false; if (this.pg.step) this.pagingMeasured(cx); return; }
-        // Position from the measured top, not the new bottom: height changes
-        // must not move the whole page for a frame before this correction.
-        if ((this.off > 0 || this.anchorCard || this.pgAdjust) && this.contentH > 0 && !this.earlier) this.off += size.height - this.contentH;
-        this.anchorCard = false;
-        this.pgAdjust = false;
-        this.earlier = false;
-        this.grew = false;
-        this.contentH = size.height;
-        this.clamp();
-        if (this.pg.step) this.pagingMeasured(cx);
-        else this.fillView(cx);
-        cx.notify();
-      })
-      // Earlier pages and earlier log history load by themselves when the reader reaches the top
-      // (pageByScroll), so the top only says when that is under way.
-      .when(start === 0 && Boolean(this.historyLoading), (el) => el.child(h_flex().w_full().justify_center()
-        .child(div().px(10).py(4).text_size(12).text_color(t.muted).child("Loading earlier history…"))))
-      .children(this.pageGroups(split, rendered.map((entry, index, entries) => {
+    // Rows drawn now, in order, with the gap above each: the reading anchor (anchorRows) works from these.
+    const order = [], gaps = new Map();
+    const rows = this.pageGroups(split, rendered.map((entry, index, entries) => {
         const previous = entries[index - 1];
         const tight = previous && ((["assistant", "tools", "thinking"].includes(previous.kind) && ["assistant", "tools", "thinking"].includes(entry.kind)) || entry.kind === "changes");
         const completed = entry.kind === "notice" && entry.event === "completed";
@@ -4427,12 +4462,48 @@ export default class Chat extends View {
         // A thread link hugs the message above it (Slack).
         // A new author's first row keeps the usual gap even when it is a thread link (an answer still being worked on).
         const gap = head ? 18 : entry.kind === "threadlink" ? 0 : completed ? 0 : tight ? 6 : 10;
+        order.push(entry.key); gaps.set(entry.key, index ? gap : 0);
         return v_flex().id(`mrow-${entry.key}`).w_full().mt(index ? gap : 0)
-          .when(Boolean(this.jumpTo), (el) => el.on_size_change((size) => { this.jumpTo?.heights.set(entry.key, { h: size.height, gap: index ? gap : 0 }); }))
+          .on_size_change((size, cx) => {
+            this.jumpTo?.heights.set(entry.key, { h: size.height, gap: index ? gap : 0 });
+            this.rowSized(entry.key, size.height, cx);
+          })
           .when(Boolean(divider), (el) => el.child(divider))
           .child(this.slackLook && (entry.kind === "assistant" || entry.kind === "user") && entry.text ? this.slackHoverRow(entry, row, t) : row);
-      })))
-      .when(Boolean(streamText), (el) => el.child(v_flex().w_full().mt(authorOf(lastRendered) === "agent" ? 6 : 18)
+      }));
+    const streamGap = authorOf(lastRendered) === "agent" ? 6 : 18;
+    if (streamText) { order.push("streaming"); gaps.set("streaming", streamGap); }
+    const loading = start === 0 && Boolean(this.historyLoading);
+    this.anchorRows(order, gaps, loading);
+    const atBottom = this.off <= 0 && !this.anchorCard && !this.pgAdjust && !this.pg.step;
+    const content = v_flex().id("content").absolute().left(0).right(0)
+      .when(atBottom, (el) => el.bottom(0))
+      .when(!atBottom, (el) => el.top(this.contentH > 0 ? this.viewH - this.contentH + this.off : 0)).px(side).py(24).gap(0)
+      .on_size_change((size, cx) => {
+        if (size.height === this.contentH) { this.anchorCard = false; if (this.pg.step) this.pagingMeasured(cx); return; }
+        // Position from the measured top, not the new bottom: height changes
+        // must not move the whole page for a frame before this correction.
+        // Reading earlier (ledger): take the whole change here, as if it were all below the reader;
+        // rows above the reader take their share back (rowSized, anchorRows), in any order.
+        if (this.ledger) { if (this.contentH > 0) this.off += size.height - this.contentH; }
+        else if ((this.off > 0 || this.anchorCard || this.pgAdjust) && this.contentH > 0 && !this.earlier) this.off += size.height - this.contentH;
+        this.anchorCard = false;
+        this.pgAdjust = false;
+        this.earlier = false;
+        this.grew = false;
+        this.contentH = size.height;
+        this.clamp();
+        if (this.pg.step) this.pagingMeasured(cx);
+        else this.fillView(cx);
+        cx.notify();
+      })
+      // Earlier pages and earlier log history load by themselves when the reader reaches the top
+      // (pageByScroll), so the top only says when that is under way.
+      .when(loading, (el) => el.child(h_flex().w_full().h(LOADING_H).items_center().justify_center()
+        .child(div().px(10).text_size(12).text_color(t.muted).child("Loading earlier history…"))))
+      .children(rows)
+      .when(Boolean(streamText), (el) => el.child(v_flex().id("mrow-streaming").w_full().mt(streamGap)
+        .on_size_change((size, cx) => this.rowSized("streaming", size.height, cx))
         .child(messageRow(t, { author: "agent", head: authorOf(lastRendered) !== "agent", program: this.terminal()?.program,
           body: this.entry({ kind: "assistant", text: streamText, key: "streaming" }, t, true) }))))
 
