@@ -2205,13 +2205,19 @@ export default class Chat extends View {
     const q = P?.q ?? (this.screen ? parsePrompt(this.screen) : null);
     const customIdx = q?.options?.findIndex((o) => /^(?:type something|other)\b/i.test(o)) ?? -1;
     cx.spawn(async (cx) => {
+      // A multi-select takes the text on its custom row as it is (Enter there would leave it
+      // empty); a single choice opens the row with Enter first.
       if (customIdx >= 0) {
-        this.panelKeys(...choose(q.selected, customIdx));
+        const keys = choose(q.selected, customIdx);
+        if (q.multi) keys.pop();
+        if (keys.length) this.panelKeys(...keys);
         await sleep(cx, 80);
       }
       // --force: the agent is blocked on this very question, and hc send refuses a blocked terminal
       // without it, so the reply was never typed and the question stayed put.
       await hc(["send", "--force", this.term, text]);
+      // In a multi-select that ticks the row and moves to "Next"; Enter there goes on to the next question.
+      if (customIdx >= 0 && q.multi) { await sleep(cx, 150); this.panelKeys("enter"); }
       if (!P) { this.screenSeq++; this.screen = this.idleAsk = null; this.syncAsking?.(); }
       cx.notify();
     });
@@ -4667,11 +4673,12 @@ export default class Chat extends View {
     const send = (_e, cx) => {
       const typed = custom >= 0 ? this.promptInput.value().trim() : "";
       if (typed) { this.promptInput.set_value(""); this.submitCustomPrompt(typed, cx); return answered(cx); }
-      hc(["keys", this.term, "enter"]);
+      // In a multi-select Enter on a choice only ticks it: done is Enter on its "Next" row.
+      hc(["keys", this.term, ...(multi && menu?.next != null ? choose(sel, menu.next) : ["enter"])]);
       answered(cx);
     };
     const rows = all.map((c, n) => {
-      if (n === chat) return null;
+      if (n === chat || n === menu?.next) return null; // "Next" is the Send button
       if (n === custom) {
         return h_flex().w_full().min_w(0).items_center().px(10).py(5).gap(10).rounded(6).when(n === sel, (r) => r.bg(t.background))
           .child(div().id(`${id}-r-${n}`).cursor_pointer().on_click((_e, cx) => move(n, cx)).child(this.radioMark(n === sel, false, t)))

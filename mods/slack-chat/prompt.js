@@ -28,7 +28,7 @@ const TABS = /^\s*(?:←\s+)?(?:[☐☒☑✔✓]\s+\S[^☐☒☑✔✓]*){1,}(?
 const QUOTE = /^\s*│\s?/;
 const FIELD_OR_CMD = /^(?:(?:Environment|Reason|Command|Directory|Working directory|Path|File|Host|Tool):\s|\$\s)/i;
 
-// { question, options: [label], details: [description or ""], selected, multi?, checked?, boxes? } or null when the screen has no menu.
+// { question, options: [label], details: [description or ""], selected, multi?, checked?, boxes?, next? } or null when the screen has no menu.
 export function parsePrompt(screen) {
   // A ✔ marks the current choice; read it as an indent, so its line lines up.
   const current = new Set();
@@ -40,8 +40,9 @@ export function parsePrompt(screen) {
   });
   const at = lines.findLastIndex((l) => MARKER.test(l) && !HINT.test(l));
   if (at < 0) return null;
-  // Unselected options sit where the marker's text starts; deeper lines continue one.
-  const indent = MARKER.exec(lines[at])[0].length;
+  // Unselected options sit one space after the marker; deeper lines continue one. (Not where the
+  // marker's text starts: a multi-select's "❯    Next" pushes its text further in than the options.)
+  const indent = MARKER.exec(lines[at])[1].length + 2;
   const depth = (l) => l.length - l.trimStart().length;
   const isOption = (l) => MARKER.test(l) || (l.trim() && depth(l) === indent && !HINT.test(l) && !RULE.test(l));
   const continues = (l) => l.trim() && depth(l) > indent && !HINT.test(l) && !RULE.test(l);
@@ -62,13 +63,16 @@ export function parsePrompt(screen) {
   const boxes = [];
   let hasCheckbox = false;
   let selected = 0;
+  let next = null; // a multi-select's "Next" row under its checkboxes: Enter there confirms them
+  const isNext = (text) => hasCheckbox && /^(?:next|submit)$/i.test(text);
   for (let i = first; i <= last; i++) {
     const l = lines[i];
     if (RULE.test(l)) continue;
     let text = l.replace(MARKER, "").replace(NUMBER, "").trim();
     // Deeper lines under an option: its description, kept apart from the label.
-    if (!isOption(l)) { const d = details.length - 1; details[d] = details[d] ? `${details[d]} ${text}` : text; continue; }
+    if (!isOption(l) && !isNext(text)) { const d = details.length - 1; details[d] = details[d] ? `${details[d]} ${text}` : text; continue; }
     if (i === at) selected = options.length;
+    if (isNext(text)) { next = options.length; details.push(""); boxes.push(false); checked.push(false); options.push(text); continue; }
     details.push("");
     const box = CHECKBOX.exec(text);
     if (box) {
@@ -97,7 +101,7 @@ export function parsePrompt(screen) {
   // Claude's tab bar over a question ("←  ☐ Layout  ☐ Scope  ✔ Submit  →") isn't part of it.
   const question = reflow(lines.slice(top, first).filter((l) => !TABS.test(l)));
   return hasCheckbox
-    ? { question, options, details, selected, multi: true, checked, boxes }
+    ? { question, options, details, selected, multi: true, checked, boxes, next }
     : { question, options, details, selected };
 }
 
