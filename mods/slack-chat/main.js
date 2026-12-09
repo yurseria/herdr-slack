@@ -106,8 +106,15 @@ const THREAD_MAX_W = 900;
 const PASTE_TAG = /\n?<\\?\/?pasted_content\b[^>\n]*>\n?/g;
 const unwrapPasted = (text) => String(text ?? "").replace(PASTE_TAG, "\n").replace(/\n{3,}/g, "\n\n").trim();
 
+// Markdown drops a line's leading spaces (or turns 4+ into a code block), so a typed indent becomes
+// no-break spaces. Blank lines and indented list markers keep theirs: paragraphs and nested lists still work.
+const keepIndent = (line) => {
+  const ws = /^[ \t]*/.exec(line)[0];
+  if (!ws || ws.length === line.length || /^([-*+]|\d+[.)])\s/.test(line.slice(ws.length))) return line;
+  return ws.replace(/\t/g, "    ").replace(/ /g, " ") + line.slice(ws.length);
+};
 const keepBreaks = (text) => String(text ?? "").split(/(```[\s\S]*?```)/g)
-  .map((part, i) => (i % 2 ? part : part.replace(/\n/g, "  \n"))).join("");
+  .map((part, i) => (i % 2 ? part : part.split("\n").map(keepIndent).join("  \n"))).join("");
 
 // The shown space: where a new chat starts by default.
 const activeSpace = () => spaces().find((s) => s.active) ?? null;
