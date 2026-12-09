@@ -3708,12 +3708,12 @@ export default class Chat extends View {
   }
 
   // Reading earlier messages, what the reader sees must stay put whatever changes around it: a row
-  // above growing late (its Markdown or an image laid out a frame after it appeared, a page added
-  // above), a row removed, a gap changed. The anchor is the first row in view, found from the last
-  // frame's measured rows whenever the reader moved. A change below the anchor (or in it) moves `off`
-  // with it; a change above it doesn't. The content's size callback adds every change to `off`, and
-  // the changes above the anchor are taken back here and in rowSized, so the order of the size
-  // callbacks doesn't matter. Without an anchor (a row not measured yet) the old rule stays.
+  // growing late (its Markdown or an image laid out a frame after it appeared), a page added or
+  // dropped, a gap changed, the reply streaming in below. The anchor is the first row in view, found
+  // from the last frame's measured rows whenever the reader moved. The content hangs from its bottom,
+  // so a change above the anchor moves nothing; one in the anchor or below it moves `off` with it
+  // (here for rows removed, in rowSized for rows that grew). Without an anchor (a row not measured
+  // yet) the content's size callback keeps the old rule.
   anchorRows(order, gaps, loading) {
     const prev = this.rowOrder ?? [];
     this.rowH ??= new Map();
@@ -3736,11 +3736,11 @@ export default class Chat extends View {
     this.ledger = anchored && before >= 0 && now >= 0;
     if (this.ledger) {
       const kept = new Set(order);
-      // Removed above the anchor: the content shrinks there, not below.
-      prev.forEach((k, i) => { if (i < before && !kept.has(k)) this.off += (this.rowH.get(k) ?? 0) + (this.rowGap?.get(k) ?? 0); });
-      // A gap changed above the anchor's top (its own gap included).
-      order.forEach((k, i) => { if (i <= now && this.rowGap?.has(k)) this.off += this.rowGap.get(k) - gaps.get(k); });
-      if (loading !== Boolean(this.rowLoading)) this.off += loading ? -LOADING_H : LOADING_H;
+      // The content hangs from its bottom, so only what changes below the anchor's top moves `off`:
+      // rows removed after it, gaps changed after it (a change above it, the loading line included, doesn't).
+      prev.forEach((k, i) => { if (i > before && !kept.has(k)) this.off -= (this.rowH.get(k) ?? 0) + (this.rowGap?.get(k) ?? 0); });
+      order.forEach((k, i) => { if (i > now && this.rowGap?.has(k)) this.off += gaps.get(k) - this.rowGap.get(k); });
+      this.off = Math.max(0, this.off);
       this.anchorOff = this.off;
     }
     const kept = new Set(order);
@@ -3752,14 +3752,14 @@ export default class Chat extends View {
     this.rowLoading = loading;
   }
 
-  // A row's measured height. Its change above the anchor gives back what the content's callback took.
+  // A row's measured height. A change in the anchor or below it moves `off` with it.
   rowSized(key, h, cx) {
     this.rowH ??= new Map();
     const old = this.rowH.get(key) ?? 0;
     this.rowH.set(key, h);
     if (!this.ledger || h === old) return;
     const i = this.rowIndex?.get(key);
-    if (i != null && i < this.anchorIdx) { this.off -= h - old; this.anchorOff = this.off; cx.notify(); }
+    if (i != null && i >= this.anchorIdx) { this.off = Math.max(0, this.off + h - old); this.anchorOff = this.off; cx.notify(); }
   }
 
   // ---- drawing ----
@@ -4477,15 +4477,14 @@ export default class Chat extends View {
     this.anchorRows(order, gaps, loading);
     const atBottom = this.off <= 0 && !this.anchorCard && !this.pgAdjust && !this.pg.step;
     const content = v_flex().id("content").absolute().left(0).right(0)
-      .when(atBottom, (el) => el.bottom(0))
-      .when(!atBottom, (el) => el.top(this.contentH > 0 ? this.viewH - this.contentH + this.off : 0)).px(side).py(24).gap(0)
+      // Always placed from the bottom: placed from the top (viewH - contentH + off), long text drew about
+      // a thousand px off from where its measured height put it, so one wheel step jumped a long answer.
+      .bottom(atBottom ? 0 : -this.off).px(side).py(24).gap(0)
       .on_size_change((size, cx) => {
         if (size.height === this.contentH) { this.anchorCard = false; if (this.pg.step) this.pagingMeasured(cx); return; }
-        // Position from the measured top, not the new bottom: height changes
-        // must not move the whole page for a frame before this correction.
-        // Reading earlier (ledger): take the whole change here, as if it were all below the reader;
-        // rows above the reader take their share back (rowSized, anchorRows), in any order.
-        if (this.ledger) { if (this.contentH > 0) this.off += size.height - this.contentH; }
+        // Reading earlier (ledger): each row moves `off` by its own change below the reader (rowSized,
+        // anchorRows). Otherwise keep the top where it was, unless the change was at the top.
+        if (this.ledger) {}
         else if ((this.off > 0 || this.anchorCard || this.pgAdjust) && this.contentH > 0 && !this.earlier) this.off += size.height - this.contentH;
         this.anchorCard = false;
         this.pgAdjust = false;
