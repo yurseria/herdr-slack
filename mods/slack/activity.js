@@ -1,6 +1,7 @@
 // '내 활동': 내가 작업한 세션(에이전트)을 마지막으로 움직인 시각의 역순으로, 날짜별로 묶어 보인다(슬랙처럼).
-//   shared "slack.activityAt"  { [terminal address]: { at: ms, seq, st } }   마지막으로 움직인 때와 그때 상태
+//   shared "slack.activityAt"  { [terminal address]: { at: ms, seq, st, seenTo } }   마지막으로 움직인 때와 그때 상태
 //     seq 가 오르고 상태가 일한 쪽으로 바뀌었을 때만 지금으로 적는다(보기만 한 것은 활동이 아니다)
+//     seenTo: 대기 중(idle)일 때의 at. 내가 이미 본 데까지다. 그 뒤로 움직이지 않았는데 '끝남'이 오면 읽지 않은 것이 아니다
 //   shared "slack.activityUnread"  true 면 읽지 않은 것(입력 필요 · 끝났는데 안 본 것)만
 // Herdr 는 에이전트가 언제 바뀌었는지 시각으로 주지 않아서, 레일이 seq 가 오르는 것을 보고 적어 둔다.
 // 처음 보는 에이전트는 그 탭의 changed_at(없으면 working_since)으로 시작한다. 둘 다 없으면(앱을 켠 뒤 한 번도
@@ -31,6 +32,9 @@ export function trackActivity() {
       next[a.address] = { ...old, at: moved ? Date.now() : old.at, seq: a.seq, st: a.status, seqAt: Date.now() };
       changed = true;
     } else next[a.address] = old;
+    // 대기 중이면 지금까지의 대화는 본 것이다.
+    const rec = next[a.address];
+    if (a.status === "idle" && rec.at != null && !(rec.seenTo >= rec.at)) { next[a.address] = { ...rec, seenTo: rec.at }; changed = true; }
   }
   // 사라진 에이전트는 지운다.
   if (Object.keys(saved).length !== live.length) changed = true;
@@ -38,7 +42,14 @@ export function trackActivity() {
 }
 
 export const activityAt = (a) => (shared(ACTIVITY_KEY) ?? {})[a.address]?.at ?? null;
-export const isUnread = (a) => a.status === "blocked" || a.status === "done";
+// '끝남'은 Herdr 가 '안 본 채 끝났다'고 알린 것이다. 그런데 일하지 않은 세션도 다시 연결되면서 끝남으로
+// 다시 알릴 때가 있다(도미니언처럼 며칠 전에 끝난 세션). 이미 본 데(seenTo) 뒤로 대화가 없으면 읽은 것으로 본다.
+export const isUnread = (a) => {
+  if (a.status === "blocked") return true;
+  if (a.status !== "done") return false;
+  const rec = (shared(ACTIVITY_KEY) ?? {})[a.address];
+  return !(rec?.seenTo != null && rec.at != null && rec.at <= rec.seenTo);
+};
 
 // 날짜 머리: 오늘 · 어제 · 11월 23일 일요일 (올해가 아니면 연도도).
 export function dayLabel(ms, now = Date.now()) {

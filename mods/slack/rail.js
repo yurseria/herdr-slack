@@ -11,6 +11,7 @@ import { workspaceMenuOverlay } from "./sectionmenu.js";
 import { profileMenuOverlay, profileName } from "./profilemenu.js";
 import { newChannelOverlay } from "./newchannel.js";
 import { visibleAgents } from "./demo.js";
+import { isUnread } from "./activity.js";
 import { themeOverlay } from "./themepanel.js";
 import { panelButtonOn, togglePanel } from "./panel.js";
 import { themeColors } from "./theme.js";
@@ -77,7 +78,7 @@ function me(t) {
 export function renderRail(view, t) {
   const all = visibleAgents();
   const current = sidebarView(shared);
-  const attention = all.filter((a) => a.status === "blocked" || a.status === "done").length;
+  const attention = all.filter(isUnread).length;
   const go = (name) => (_e, cx) => { setShared(VIEW_KEY, name); cx.notify(); };
   return v_flex().id("rail").size_full().pt(4).pb(14).items_center()
     .child(workspaceTile(view, t))

@@ -224,7 +224,7 @@ function homeList(view, t, space) {
   const repoName = (s) => repoOf[s.folder]?.name ?? null;
   const names = channelNames(visibleSpaces(), all);
   const shownIn = (sectionId, items) => (isCollapsed(SCOPE, sectionId) ? items.filter((s) => stillShown(s, all)) : items);
-  const attention = all.filter((a) => a.status === "blocked" || a.status === "done").length;
+  const attention = all.filter(isUnread).length;
   const go = (name) => (_e, cx) => { setShared(VIEW_KEY, name); cx.notify(); };
   const repoBlock = (r) => {
     const look = repoLook(r.root);
