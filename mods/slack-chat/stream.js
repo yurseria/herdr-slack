@@ -227,6 +227,14 @@ export function liveSnapshot(screen, kind) {
   const lines = (screen ?? "").split("\n").filter((l) => !l.startsWith("[hc]"));
   if (kind === "agy") return agyLiveSnapshot(lines);
   const k = kind === "codex" ? CODEX : CLAUDE;
+  // Claude's full-screen view prints the running tool's latest output to the right of its summary
+  // ("Running 1 shell command…      9 export interface …"), and lets it spill onto the rows below.
+  // That's output, not reply text: keep the summary alone and remember the row and what it showed.
+  const preview = new Map();
+  if (kind !== "codex") for (let i = 0; i < lines.length; i++) {
+    const m = /^(\s*\S.*?\S)\s{3,}(\S.*)$/.exec(lines[i]);
+    if (m && SUMMARY.test(m[1].trim().replace(/^⏺\s*/, ""))) { lines[i] = m[1]; preview.set(i, m[2].trim()); }
+  }
   // Claude blinks the "⏺ " of a tool summary while it runs ("⏺ Calling Atlassian 2 times…"), so
   // every other frame the line starts with two spaces. Put the mark back on a summary line that
   // starts its own paragraph, so both frames read the same and the chat doesn't flicker.
@@ -258,6 +266,14 @@ export function liveSnapshot(screen, kind) {
   const statusAfterAt = lines.slice(at >= 0 ? at + 1 : from, end).some(isStatus);
   if (at < 0) {
     return { item: null, end, from, at, promptLine, blockOrdinal, afterToolInBlock: false, workedAfterAt, statusAfterAt };
+  }
+  // A summary that carried an output preview is the tool running now; the rows after it are that
+  // preview spilling over, unless a tool's "⎿" output follows (then a later tool is newer).
+  let cut = -1;
+  for (let i = end - 1; i >= at; i--) if (preview.has(i)) { cut = i; break; }
+  if (cut >= 0 && !lines.slice(cut + 1, end).some((l) => /^\s*[⎿└]/.test(l))) {
+    const title = (cut === at ? lines[at].slice(k.mark.length) : lines[cut]).trim();
+    return { item: runOf(title, [preview.get(cut)]), end, from, at, promptLine, blockOrdinal, afterToolInBlock: false, workedAfterAt, statusAfterAt };
   }
   const head = lines[at];
   const body = [];
