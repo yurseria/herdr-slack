@@ -32,6 +32,7 @@ import { copyText, pasteImage, pickFiles, imageSize } from "./platform.js";
 import { live, liveSnapshot } from "./stream.js";
 import { CodexHandoff } from "./handoff.js";
 import { HandoffTracer } from "./trace.js";
+import { BindDiag } from "./diag.js";
 import { withPending } from "./timeline.js";
 import { renderTable } from "./table-view.js";
 import { splitMarkdownTables } from "./table.js";
@@ -365,6 +366,7 @@ export default class Chat extends View {
       getId: () => this.terminalId || localId(this.term) || "chat",
       isEnabled: () => Boolean(shared("chat.trace")) || localStorage.getItem("chat.trace") === "1",
     });
+    this.diag = new BindDiag(() => this.terminalId || localId(this.term) || "chat");
     this.resetPaging();
     this.open = new Set();
     this.images = {};
@@ -2349,7 +2351,27 @@ export default class Chat extends View {
     return true;
   }
 
+  // A throw here used to end the tick before the session lookup below, so a chat could sit on its
+  // quick preview for good. Record it and let the next tick try again.
   check(cx) {
+    try { this.checkBody(cx); }
+    catch (e) {
+      const msg = String(e?.message ?? e);
+      this.diag?.record("check_error", { msg, stack: String(e?.stack ?? "").split("\n").slice(0, 5).join(" | ") }, msg);
+    }
+  }
+
+  // Why chatVisible() is false (diagnostics only).
+  hiddenReason() {
+    const mine = this.myPane();
+    if (!mine) return "no-pane";
+    if (this.presentation && !presentationVisible(layout(), this.owner)) return "page-not-shown";
+    const active = spaces().find((space) => space.active)?.tabs?.find((tab) => tab.active);
+    if (active?.id !== mine.tab) return "tab-not-active";
+    return "zoomed-other";
+  }
+
+  checkBody(cx) {
     const term = this.terminal();
     const mine = this.myPane();
     this.askPreview(cx);
@@ -2370,6 +2392,13 @@ export default class Chat extends View {
     }
     this.pumpOutbox(cx);
     const visible = this.chatVisible();
+    {
+      const why = visible ? "" : this.hiddenReason();
+      const st = { visible, why, file: sessionOf(this.file)?.slice(0, 8) ?? null, entries: this.t?.entries?.length ?? null,
+        preview: Boolean(this.preview), locating: Boolean(this.locating), status: term?.status ?? null,
+        pid: term?.foreground?.pid ?? null, tail: this.activeTail ? `${this.activeTail.gen === this.gen}/${this.activeTail.ready}` : null };
+      this.diag?.record("state", st, JSON.stringify({ ...st, entries: st.entries == null ? null : st.entries > 0 }));
+    }
     if (!visible) {
       this.attention?.update(term, { visible: false }, () => {});
       return;
@@ -2378,6 +2407,7 @@ export default class Chat extends View {
     const identitySource = `${this.term}:${term?.foreground?.pid}`;
     if (this.sourceAddress !== identitySource) {
       const prevAddress = this.sourceAddress;
+      this.diag?.record("rebind", { from: prevAddress ?? null, to: identitySource });
       this.sourceAddress = identitySource;
       this.sessionResolved = false;
       this.waitingForLog = false;
@@ -2450,6 +2480,10 @@ export default class Chat extends View {
           if (kind !== "codex" || !capturedTitle) {
             try { file = await locate(term, kind); }
             catch (error) { if (kind !== "codex") throw error; }
+            {
+              const found = { file: sessionOf(file)?.slice(0, 8) ?? null, have: sessionOf(this.file)?.slice(0, 8) ?? null, current: stillCurrent() };
+              this.diag?.record("locate", found, JSON.stringify(found));
+            }
           }
           if (kind === "codex") {
             // PID alone can be reused after an exit/reboot. Match its start
@@ -2512,6 +2546,7 @@ export default class Chat extends View {
             this.codexHandoff?.reset();
           }
           this.error = String(e?.message ?? e);
+          this.diag?.record("locate_error", { msg: this.error });
         }
         finally {
           if (stillCurrent()) this.identifyFeedback.finish(this.sessionResolved);
@@ -2617,6 +2652,7 @@ export default class Chat extends View {
       } catch (e) {
         if (state.gen === this.gen) {
           this.error = String(e?.message ?? e);
+          this.diag?.record("tail_error", { gen: state.gen, msg: this.error }, this.error);
           cx.notify();
         }
         return 0;
@@ -2636,6 +2672,7 @@ export default class Chat extends View {
 
   start(file, on, kind, cx, moreBytes = null) {
     const gen = ++this.gen;
+    this.diag?.record("start", { gen, file: sessionOf(file)?.slice(0, 8) ?? null, kind, moreBytes });
     const previous = moreBytes ? this.t : null;
     const previousTail = moreBytes && this.historyTail ? new Tail(file, on, this.historyBytes) : null;
     if (previousTail) {
@@ -2654,6 +2691,7 @@ export default class Chat extends View {
     }
     this.error = null;
     let tail = new Tail(file, on, moreBytes ?? this.historyBytes);
+    tail.onRead = (ev, data) => this.diag?.record(ev, { gen, ...data });
     this.historyTail = tail;
     const tailState = { gen, tail, kind, ready: false, chain: Promise.resolve() };
     this.activeTail = tailState;
@@ -2685,14 +2723,20 @@ export default class Chat extends View {
           } else {
             if (attempt > 0) {
               tail = new Tail(file, on, targetBytes);
+              tail.onRead = (ev, data) => this.diag?.record(ev, { gen, ...data });
               this.historyTail = tail;
               tailState.tail = tail;
             }
+            const t0 = Date.now();
+            this.diag?.record("read_begin", { gen, attempt, targetBytes });
             lines = await tail.read();
+            this.diag?.record("read_end", { gen, attempt, ms: Date.now() - t0, lines: lines.length, offset: tail.offset, truncated: tail.truncated });
             if (gen !== this.gen) return;
           }
           transcript = previous || attempt > 0 ? new Transcript(kind) : this.t;
+          const p0 = Date.now();
           for (const line of lines) transcript.feed(line);
+          this.diag?.record("parsed", { gen, attempt, ms: Date.now() - p0, entries: transcript.entries.length });
           if (!tail.truncated) break;
           if (!previous) {
             if (enough(transcript.entries) || targetBytes >= maxBytes) break;
@@ -2733,6 +2777,7 @@ export default class Chat extends View {
         if (gen !== this.gen) return;
         this.historyLoading = false;
         this.error = String(error?.message ?? error);
+        this.diag?.record("start_error", { gen, msg: this.error, recover: Boolean(previousTail) });
         cx.notify();
         if (!previousTail) return;
         tail = previousTail;
@@ -2740,6 +2785,7 @@ export default class Chat extends View {
         tailState.tail = tail;
       }
       tailState.ready = true;
+      this.diag?.record("tail_ready", { gen, entries: this.t?.entries?.length ?? null, truncated: tail.truncated });
       while (gen === this.gen) {
         if (!this.chatVisible()) { await sleep(cx, 1000); continue; }
         await this.readTailOnce(cx, tailState);

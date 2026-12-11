@@ -133,11 +133,13 @@ export class Tail {
     let targetSize = null;
     for (let guard = 0; guard < 64; guard++) {
       const first = this.offset === null;
+      this.onRead?.("exec_begin", { guard, offset: this.offset });
       const r = await exec("python3", [
         "-c", TAIL_PY, this.file, String(first ? -1 : this.offset),
         String(this.bytes), this.skipFirst ? "1" : "0", String(TAIL_CHUNK_BYTES),
       ], { on: this.on });
       if (r.code !== 0) throw new Error(r.stderr.trim() || "can't read the session log");
+      this.onRead?.("exec_end", { guard, code: r.code, len: r.stdout.length });
       const nl = r.stdout.indexOf("\n");
       const [nextOff, trunc, nextSkip, fileSize] = (nl < 0 ? r.stdout : r.stdout.slice(0, nl)).trim().split(" ").map(Number);
       const prevOff = this.offset;
