@@ -29,6 +29,7 @@ import { parsePrompt, choose, toggleChoice, menuAtBottom } from "./prompt.js";
 import { loadCommands, matchCommands } from "./commands.js";
 import { askSide, sessionOf, control, listSessions, listAgySessions, askCodexSide, codexCalls } from "./sdk.js";
 import { copyText, pasteImage, pickFiles, imageSize } from "./platform.js";
+import { linksIn } from "./links.js";
 import { live, liveSnapshot } from "./stream.js";
 import { CodexHandoff } from "./handoff.js";
 import { HandoffTracer } from "./trace.js";
@@ -3870,8 +3871,27 @@ export default class Chat extends View {
   // literal: HTML tags in the text show as typed (the person's messages) instead of being taken as HTML,
   // which hid a tag someone typed.
   markdown(id, text, literal = false) {
+    const view = this.markdownView(id, text, literal);
+    const links = linksIn(text);
+    if (!links.length) return view;
+    // The root opens the menu where the pointer is (it knows the chat's own coordinates); this
+    // press only says which links. TextView doesn't tell which link is under the pointer.
+    return div().id(`${id}-links`).w_full().min_w(0)
+      .on_mouse_down("right", () => { this.linkMenuPending = { links, at: Date.now() }; this.rightPressAt = Date.now(); })
+      .on_mouse_down("left", () => { this.leftPressAt = Date.now(); })
+      .child(view);
+  }
+
+  // TextView reports a right-click on a link as a link click too: that one opens the menu, not the link.
+  linkClick(url, cx) {
+    const right = this.rightPressAt ?? 0;
+    if (Date.now() - right < 1500 && right > (this.leftPressAt ?? 0)) { this.rightPressAt = 0; return; }
+    this.openFilePreview(url, cx);
+  }
+
+  markdownView(id, text, literal) {
     const raw = (key, value) => TextView.markdown(key, value).selectable(true).when(literal, (v) => v.raw_html(false))
-      .on_link_click((url, cx) => this.openFilePreview(url, cx));
+      .on_link_click((url, cx) => this.linkClick(url, cx));
     if (!text.includes("|")) return raw(id, text);
     const parts = splitMarkdownTables(text);
     if (!parts.some(part => part.table)) return raw(id, text);
@@ -3879,6 +3899,55 @@ export default class Chat extends View {
     return v_flex().w_full().gap(8).children(parts.map((part, index) => part.table
       ? renderTable(`${id}-${index}`, part.table, t, settings().dark, raw)
       : raw(`${id}-${index}`, part.md)));
+  }
+
+  // Right-click on a message with links: open one (as a click does) or copy it.
+  openLinkMenu(e, cx) {
+    const p = this.linkMenuPending;
+    this.linkMenuPending = null;
+    if (p && Date.now() - p.at < 1000) {
+      const at = e.local_position ?? e.position;
+      this.linkMenu = { links: p.links.slice(0, 8), x: at.x, y: at.y, w: e.bounds?.width ?? null, h: e.bounds?.height ?? null };
+      cx.stop_propagation();
+      cx.notify();
+    } else if (this.linkMenu) { this.linkMenu = null; cx.notify(); }
+  }
+
+  linkMenuView(t) {
+    const m = this.linkMenu;
+    const W = 300, PAD = 5, ROW = 28, HEAD = 24;
+    const act = (link, open, cx) => {
+      this.linkMenu = null;
+      if (open) this.openFilePreview(link.url, cx);
+      else copyText(link.url).then((ok) => notify(ok ? { title: "링크를 복사했어요", body: link.url, timeout: 1800 }
+        : { title: "No clipboard tool", body: "Install wl-clipboard or xclip to copy", level: "warning", timeout: 4000 }));
+      cx.notify();
+    };
+    const press = (el) => el.on_mouse_down("left", (_e, cx) => cx.stop_propagation());
+    const item = (id, text, action) => press(h_flex().id(id).h(ROW).flex_none().px(10).items_center().rounded(5).cursor_pointer()
+      .text_size(13).text_color(t.foreground).hover((s) => s.bg(t.accent).text_color(t.accent_foreground))
+      .on_click((_e, cx) => { cx.stop_propagation(); action(cx); }).child(text));
+    const pill = (id, text, action) => press(div().id(id).flex_none().px(8).py(2).rounded(4).cursor_pointer()
+      .text_size(12).text_color(t.foreground).bg(t.raised).hover((s) => s.bg(t.accent).text_color(t.accent_foreground))
+      .on_click((_e, cx) => { cx.stop_propagation(); action(cx); }).child(text));
+    const one = m.links.length === 1;
+    const height = PAD * 2 + (one ? HEAD + ROW * 2 : ROW * m.links.length);
+    const x = Math.max(4, m.w ? Math.min(m.x, m.w - W - 4) : m.x);
+    const y = Math.max(4, m.h && m.y + height > m.h - 4 ? m.y - height : m.y);
+    const body = one
+      ? [div().h(HEAD).flex_none().px(10).flex().items_center().text_size(11.5).text_color(t.dim).truncate().child(m.links[0].url),
+        item("link-open", "링크 열기", (cx) => act(m.links[0], true, cx)),
+        item("link-copy", "링크 복사", (cx) => act(m.links[0], false, cx))]
+      : m.links.map((link, i) => h_flex().id(`link-${i}`).h(ROW).flex_none().px(10).gap(6).items_center().rounded(5)
+        .hover((s) => s.bg(t.hover)).tooltip(link.url)
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(link.label))
+        .child(pill(`link-open-${i}`, "열기", (cx) => act(link, true, cx)))
+        .child(pill(`link-copy-${i}`, "복사", (cx) => act(link, false, cx))));
+    return v_flex().id("link-menu").absolute().left(x).top(y).w(W).p(PAD).rounded(8)
+      .bg(t.popover).border_1().border_color(t.border).shadow_lg()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_mouse_down_out((e, cx) => { if (e.button !== "right" && this.linkMenu) { this.linkMenu = null; cx.notify(); } })
+      .children(body);
   }
 
   attachmentPreview(attachment, index, t) {
@@ -5151,12 +5220,14 @@ export default class Chat extends View {
     }
     return v_flex().id("root").size_full().bg(t.background).rounded_b(9).overflow_hidden().text_color(t.foreground).text_size(14)
       // 창 어디든 마우스를 뗀 때: 사람이 직접 다른 곳을 눌렀으면 focuskeep.js 가 포커스를 되돌리지 않는다.
-      .on_window_mouse_up("left", () => { this.pointerAt = Date.now(); })
+      .on_window_mouse_up("left", () => { this.pointerAt = Date.now(); this.leftPressAt = Date.now(); })
       .on_window_mouse_up("right", () => { this.pointerAt = Date.now(); })
+      .on_mouse_down("right", (e, cx) => this.openLinkMenu(e, cx))
       .key_context(this.presentation ? "ChatRoot ChatPresentation" : "ChatRoot")
       .on_action("chat_no_split", (_e, cx) => cx.stop_propagation())
       .on_action("chat_search", (_e, cx) => (this.searching ? this.closeSearch(cx) : this.openSearch(cx)))
       .on_action("chat_interrupt", (_e, cx) => {
+        if (this.linkMenu) { this.linkMenu = null; return cx.notify(); }
         if (this.dialog || !this.term) return;
         if (this.thread && this.slackLook) { this.thread = null; return cx.notify(); } // first Escape closes an open thread
         if (this.terminal()?.status !== "working") return;
@@ -5178,6 +5249,7 @@ export default class Chat extends View {
           .child(v_flex().flex_1().min_w(0).h_full().child(this.body(t)).child(this.footer(term, t)))
           .when(this.slackLook && Boolean(this.thread), (el) => el.child(this.threadPane(t)))
           .when(this.side.open && !(this.slackLook && this.thread), (el) => el.child(this.sidePane(t)))))
-      .when(this.dialog, (el) => el.child(this.newChat(t)).child(this.footer(term, t)));
+      .when(this.dialog, (el) => el.child(this.newChat(t)).child(this.footer(term, t)))
+      .when(Boolean(this.linkMenu), (el) => el.child(this.linkMenuView(t)));
   }
 }
