@@ -3274,7 +3274,9 @@ export default class Chat extends View {
     const end = pg.lo === 0 ? ents.length : fromEnd(extra + PAGE * pg.lo);
     // Where the upper page ends and the lower one begins (mainStart never splits a work run).
     const mid = Math.min(Math.max(fromEnd(extra + PAGE * pg.hi), start), end);
-    return { start, mid, end, ents };
+    // Where the bottom page (lo) begins: the rows a page-up step would drop.
+    const loMid = Math.min(Math.max(fromEnd(extra + PAGE * (pg.lo + 1)), start), end);
+    return { start, mid, loMid, end, ents };
   }
 
   openSearch(cx) {
@@ -3705,9 +3707,39 @@ export default class Chat extends View {
   // Called from the content's size callback after a step's change is measured.
   pagingMeasured(cx) {
     const pg = this.pg;
-    if (pg.step === "up-drop") { pg.lo += 1; pg.step = "settle"; this.pgAdjust = true; this.pagingFallback(cx); cx.notify(); }
-    else if (pg.step === "down-drop") { pg.hi -= 1; pg.step = "settle"; this.earlier = true; this.pagingFallback(cx); cx.notify(); }
+    // A page is dropped only once the view has left it. A short page above (a few rows, or rows not
+    // laid out yet) left the view still partly in the bottom page; dropping it then pulled `off` below
+    // zero and the view jumped a page. Keeping one more page instead costs only a few rows.
+    if (pg.step === "up-drop") {
+      if (this.viewInRows(this.loRows, Infinity)) { pg.step = null; this.fillView(cx); cx.notify(); return; }
+      pg.lo += 1; pg.step = "settle"; this.pgAdjust = true; this.pagingFallback(cx); cx.notify();
+    }
+    else if (pg.step === "down-drop") {
+      if (this.viewInRows(0, this.upperRows)) { pg.step = null; this.fillView(cx); cx.notify(); return; }
+      pg.hi -= 1; pg.step = "settle"; this.earlier = true; this.pagingFallback(cx); cx.notify();
+    }
     else if (pg.step === "settle" || pg.step === "fill") { pg.step = null; if (cx) this.fillView(cx); }
+  }
+
+  // Whether the view shows any of the drawn rows [from, to) (indexes into the last frame's rows), from
+  // their measured heights. Unmeasured rows count as in view, so nothing is dropped on a guess.
+  viewInRows(from, to) {
+    const order = this.rowOrder ?? [];
+    if (!this.contentH || !this.viewH || !order.length) return false;
+    let y = 24 + (this.rowLoading ? LOADING_H : 0); // content padding and the loading line above the rows
+    let top = null, bottom = null;
+    for (let i = 0; i < order.length; i++) {
+      const h = this.rowH?.get(order[i]);
+      if (h == null) { if (i >= from && i < to) return true; continue; }
+      y += this.rowGap?.get(order[i]) ?? 0;
+      if (i === from) top = y;
+      y += h;
+      if (i < to) bottom = y;
+    }
+    if (top == null || bottom == null || bottom <= top) return false;
+    // Rows are measured from the content's top; the view shows [contentH - off - viewH, contentH - off].
+    const viewTop = this.contentH - this.off - this.viewH, viewBottom = this.contentH - this.off;
+    return top < viewBottom && bottom > viewTop;
   }
 
   // The drawn rows in two groups, one per page; the lower one's height tells where the boundary is.
@@ -4513,7 +4545,7 @@ export default class Chat extends View {
 
   body(t) {
     this.settle();
-    const { start, mid, end, ents } = this.shown();
+    const { start, mid, loMid, end, ents } = this.shown();
     this.hiddenEarlier = start;
     const all = ents.slice(start, end);
     // Slack: each turn's tool runs and thinking fold into a thread link (threads.js).
@@ -4522,6 +4554,9 @@ export default class Chat extends View {
     const shown = folded ? folded.main : all;
     // How many drawn rows belong to the upper page (the rest, and anything queued, is the lower page).
     const split = mid == null ? shown.length : this.slackLook ? threadify(ents.slice(start, mid)).main.length : mid - start;
+    // The same for the bottom page: rows from here on (and anything queued or streaming) are page lo.
+    this.upperRows = split;
+    this.loRows = loMid == null ? shown.length : this.slackLook ? threadify(ents.slice(start, loMid)).main.length : loMid - start;
     const streamText = this.streamShown();
     if (this.tracer?.isEnabled() && (this.t?.kind ?? agentKind(this.terminal())) === "codex") {
       const tail = shown.slice(-3).map((e) => `${e.key}:${e.kind}:${e.text?.length ?? e.items?.length ?? 0}`).join(",");
